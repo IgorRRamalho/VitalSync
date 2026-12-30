@@ -23,7 +23,12 @@ import {
 export function Brand() {
   return (
     <div className="brand">
-      <img src="/mark.svg" width={34} height={34} alt="" />
+      <img
+        src={(process.env.NEXT_PUBLIC_BASE_PATH || "") + "/mark.svg"}
+        width={34}
+        height={34}
+        alt=""
+      />
       VitalSync
     </div>
   );

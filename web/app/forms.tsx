@@ -10,6 +10,7 @@ import {
   type Device,
   type Snapshot,
   type Rules,
+  preview,
   describe,
   request,
   format,
@@ -34,6 +35,7 @@ export function RulesDialog({
     ["silence_seconds", "Sem sinal por (segundos)", 10, 604800],
     ["stationary_minutes", "Sem novos passos (minutos, 0 desativa)", 0, 1440],
   ];
+  if (preview) options.splice(2);
   return (
     <Modal title="Regras de alerta" close={close}>
       <p>
@@ -70,30 +72,39 @@ export function RulesDialog({
           </label>
         ))}
         <div className="hint my-5">
-          <strong>Webhook {data.webhook ? "ativo" : "desativado"}</strong>
-          <p>
-            {data.webhook
-              ? (data.deliveries.sent || 0) +
-                " enviados · " +
-                (data.deliveries.pending || 0) +
-                " pendentes · " +
-                (data.deliveries.failed || 0) +
-                " falhas"
-              : "Defina WEBHOOK_URL no servidor para enviar os eventos de abertura e encerramento."}
-          </p>
-          {!!data.deliveries.failed && data.webhook && (
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  await request("/webhooks/retry", "POST");
-                })
-              }
-            >
-              Reenviar falhas
-            </button>
+          {preview ? (
+            <p>
+              As alterações valem só nesta aba. Instale o VitalSync para
+              configurar webhooks e alertas de inatividade.
+            </p>
+          ) : (
+            <>
+              <strong>Webhook {data.webhook ? "ativo" : "desativado"}</strong>
+              <p>
+                {data.webhook
+                  ? (data.deliveries.sent || 0) +
+                    " enviados · " +
+                    (data.deliveries.pending || 0) +
+                    " pendentes · " +
+                    (data.deliveries.failed || 0) +
+                    " falhas"
+                  : "Defina WEBHOOK_URL no servidor para enviar os eventos de abertura e encerramento."}
+              </p>
+              {!!data.deliveries.failed && data.webhook && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await request("/webhooks/retry", "POST");
+                    })
+                  }
+                >
+                  Reenviar falhas
+                </button>
+              )}
+            </>
           )}
         </div>
         {error && <p role="alert">{error}</p>}

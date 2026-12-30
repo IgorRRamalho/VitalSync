@@ -8,6 +8,11 @@
 </p>
 
 <p align="center">
+  <a href="https://igorrramalho.github.io/VitalSync/"><strong>Try the live demo ↗</strong></a><br>
+  Explore six sources in your browser and trigger a 178 bpm spike. All readings are simulated and reset on reload.
+</p>
+
+<p align="center">
   <a href="#run-with-docker"><img src="docs/readme/docker.svg" alt="Docker Compose"></a>
   <a href="#connect-a-sensor"><img src="docs/readme/ble.svg" alt="Bluetooth LE"></a>
   <a href="#integration"><img src="docs/readme/api.svg" alt="REST and WebSocket"></a>

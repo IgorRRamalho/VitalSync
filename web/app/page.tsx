@@ -7,6 +7,8 @@ import {
   History,
   Bell,
   LogOut,
+  RotateCcw,
+  Activity,
   Plus,
   Radio,
   ArrowRight,
@@ -16,7 +18,7 @@ import {
   Moon,
   ClipboardList,
 } from "lucide-react";
-import { request, useHub, label, type Device } from "./data";
+import { preview, request, useHub, label, type Device } from "./data";
 import { Brand, Card, useTask, Watch as Band } from "./ui";
 import { Details, RulesDialog } from "./forms";
 import { Logs } from "./logs";
@@ -104,13 +106,16 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
       <main className="login">
         <div className="text-center">
           <Brand />
-          <p className="my-6">Conectando ao servidor…</p>
+          <p className="my-6">
+            {preview ? "Preparando painel…" : "Conectando ao servidor…"}
+          </p>
           <button className="btn" onClick={logout}>
             Sair
           </button>
         </div>
       </main>
     );
+  const sample = data.devices.find((d) => d.device_id === "sensor-04");
   const active = data.alerts.filter((a) => !a.acknowledged_at).length;
   const visible = data.devices.filter((d: Device) => {
     const matches = (label(d) + " " + d.device_id + " " + d.protocol)
@@ -148,7 +153,7 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
           <div className="tools">
             <span className={"live " + (live ? "" : "lost")}>
               <i />
-              {live ? "Ao vivo" : "Reconectando"}
+              {preview ? "Demo" : live ? "Ao vivo" : "Reconectando"}
             </span>
             <button
               className="icon"
@@ -163,11 +168,11 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
             </button>
             <button
               className="icon"
-              title="Sair"
+              title={preview ? "Reiniciar demo" : "Sair"}
               aria-label="Sair"
               onClick={logout}
             >
-              <LogOut />
+              {preview ? <RotateCcw /> : <LogOut />}
             </button>
           </div>
         </div>
@@ -177,6 +182,40 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
           <p className="notice">
             Conexão interrompida. As leituras abaixo podem estar desatualizadas.
           </p>
+        )}
+        {preview && (
+          <div className="sample-bar">
+            <div>
+              <strong>Demo interativa</strong> · Dados fictícios{" "}
+              <a
+                href="https://github.com/IgorRRamalho/VitalSync"
+                target="_blank"
+                rel="noreferrer"
+              >
+                GitHub ↗
+              </a>
+            </div>
+            <select
+              aria-label="Cenário da demo"
+              title="Trocar de cenário reinicia os dados"
+              defaultValue="0"
+              onChange={(e) => {
+                go(0);
+                setSearch("");
+                setFilter("all");
+                void request(
+                  "/preview/scenario",
+                  "POST",
+                  Number(e.target.value),
+                );
+              }}
+            >
+              <option value="0">Wearables</option>
+              <option value="1">Segurança em campo</option>
+              <option value="2">Clínica</option>
+              <option value="3">Academia</option>
+            </select>
+          </div>
         )}
         <div className="between heading">
           <div>
@@ -209,7 +248,20 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
                 Regras<span className="-ml-1 hidden sm:inline"> de alerta</span>
               </button>
             )}
-            {tab === 0 && (
+            {tab === 0 && preview && sample && (
+              <button
+                className="btn primary"
+                onClick={() => {
+                  setSearch("");
+                  setFilter("all");
+                  void request("/preview/peak", "POST");
+                }}
+              >
+                <Activity />
+                {sample.hr_bpm === 178 ? "Encerrar pico" : "Simular 178 bpm"}
+              </button>
+            )}
+            {tab === 0 && !preview && (
               <button
                 className="btn primary"
                 onClick={() => setDialog("connect")}
@@ -293,19 +345,27 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
                       <Radio />
                       <MonitorSmartphone />
                     </div>
-                    <h2>Conecte o primeiro dispositivo</h2>
-                    <p>
-                      Use Bluetooth ou envie leituras pela API.
-                      <br />
-                      Os dados aparecerão aqui em tempo real.
-                    </p>
-                    <button
-                      className="btn"
-                      onClick={() => setDialog("connect")}
-                    >
-                      Ver opções de conexão
-                      <ArrowRight />
-                    </button>
+                    {preview ? (
+                      <button className="btn" onClick={logout}>
+                        Restaurar dispositivos
+                      </button>
+                    ) : (
+                      <>
+                        <h2>Conecte o primeiro dispositivo</h2>
+                        <p>
+                          Use Bluetooth ou envie leituras pela API.
+                          <br />
+                          Os dados aparecerão aqui em tempo real.
+                        </p>
+                        <button
+                          className="btn"
+                          onClick={() => setDialog("connect")}
+                        >
+                          Ver opções de conexão
+                          <ArrowRight />
+                        </button>
+                      </>
+                    )}
                   </>
                 )}
               </section>
@@ -320,7 +380,9 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
             alerts={tab === 2}
           />
         )}
-        <BrowserBridge visible={dialog === "connect"} close={close} />
+        {!preview && (
+          <BrowserBridge visible={dialog === "connect"} close={close} />
+        )}
       </main>
       {dialog === "rules" && <RulesDialog data={data} close={close} />}
       {dialog === "details" && detail && (
@@ -336,11 +398,14 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
 }
 export default function Page() {
   const [token, setToken] = useState<string | null>(null);
-  useEffect(() => setToken(sessionStorage.getItem("key") || ""), []);
+  useEffect(() => {
+    if (!preview) setToken(sessionStorage.getItem("key") || "");
+  }, []);
   const logout = useCallback(() => {
     sessionStorage.removeItem("key");
     setToken("");
   }, []);
+  if (preview) return <Hub token="" logout={() => location.reload()} />;
   if (token === null) return null;
   return token ? (
     <Hub token={token} logout={logout} />

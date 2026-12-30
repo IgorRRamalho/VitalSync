@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 
+export const preview = process.env.NEXT_PUBLIC_PREVIEW === "1";
 export const protocols: Record<string, string> = {
   gatt: "BLE GATT",
   hplus: "HPlus",
@@ -96,6 +97,8 @@ export async function request<T>(
   body?: unknown,
   token?: string,
 ): Promise<T> {
+  if (preview)
+    return (await import("./preview")).action(path, method, body) as T;
   let res: Response;
   try {
     res = await fetch("/api/v1" + path, {
@@ -126,6 +129,22 @@ export function useHub(token: string, logout: () => void) {
   const [live, setLive] = useState(false);
   const [now, setNow] = useState(0);
   useEffect(() => {
+    if (preview) {
+      let stop: (() => void) | undefined;
+      let closed = false;
+      import("./preview").then(({ subscribe }) => {
+        if (!closed)
+          stop = subscribe((state) => {
+            setData(state);
+            setLive(true);
+            setNow(state.now);
+          });
+      });
+      return () => {
+        closed = true;
+        stop?.();
+      };
+    }
     let stopped = false,
       socket: WebSocket,
       retry: number,

@@ -8,6 +8,11 @@
 </p>
 
 <p align="center">
+  <a href="https://igorrramalho.github.io/VitalSync/"><strong>Abrir demo interativa ↗</strong></a><br>
+  Explore seis fontes no navegador e simule um pico de 178 bpm. Os dados são fictícios e reiniciam ao recarregar a página.
+</p>
+
+<p align="center">
   <a href="#rodar-com-docker"><img src="docs/readme/docker.svg" alt="Docker Compose"></a>
   <a href="#conectar-uma-pulseira"><img src="docs/readme/ble.svg" alt="Bluetooth LE"></a>
   <a href="docs/integration.md"><img src="docs/readme/api.svg" alt="REST e WebSocket"></a>
