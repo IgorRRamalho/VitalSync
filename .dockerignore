@@ -1,0 +1,12 @@
+**
+!api
+!api/*.py
+!api/requirements.txt
+!web
+!web/app/**
+!web/public/**
+!web/*.json
+!web/*.mjs
+web/node_modules
+web/.next
+web/out

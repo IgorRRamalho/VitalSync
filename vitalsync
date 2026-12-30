@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+case "${1:-}" in
+  up)
+    if [ ! -e .env ]; then
+      umask 077
+      admin=$(openssl rand -hex 32)
+      ingest=$(openssl rand -hex 32)
+      sed -e "s/^API_KEY=.*/API_KEY=$admin/" -e "s/^INGEST_KEY=.*/INGEST_KEY=$ingest/" .env.example > .env
+    fi
+    docker compose up -d --build --wait
+    echo "VitalSync ready. Use ./vitalsync key to sign in."
+    ;;
+  key) sed -n 's/^API_KEY=//p' .env ;;
+  ingest-key) sed -n 's/^INGEST_KEY=//p' .env ;;
+  down) docker compose down ;;
+  *) echo "Usage: ./vitalsync up | key | ingest-key | down" >&2; exit 1 ;;
+esac

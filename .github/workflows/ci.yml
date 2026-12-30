@@ -1,0 +1,29 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements-dev.txt
+      - run: ruff check api edge && ruff format --check api edge
+      - run: python -m pytest -q
+      - run: python edge/collector.py --help
+      - name: Build dashboard and start hub
+        run: ./vitalsync up
+      - name: Check dashboard and isolated ingestion
+        run: |
+          curl -fsS http://127.0.0.1:3082/ | grep -q VitalSync
+          curl -fsS http://127.0.0.1:3082/api/v1/telemetry/ble \
+            -H "Authorization: Bearer $(./vitalsync ingest-key)" \
+            -H 'Content-Type: application/json' \
+            -d '{"device_id":"ci","protocol":"gatt","characteristic":"2a37","hex":"0048"}' \
+            | python -c 'import json,sys; assert json.load(sys.stdin)["latest"]["hr_bpm"] == 72'
+      - if: always()
+        run: ./vitalsync down

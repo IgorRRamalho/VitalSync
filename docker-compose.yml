@@ -1,0 +1,23 @@
+name: vitalsync
+services:
+  hub:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-3082}:8000"
+    environment:
+      API_KEY: ${API_KEY:?Generate .env with ./vitalsync up}
+      INGEST_KEY: ${INGEST_KEY:-}
+      RETENTION_DAYS: ${RETENTION_DAYS:-30}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+    volumes:
+      - telemetry:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health',timeout=3)"]
+      interval: 10s
+      start_period: 5s
+      timeout: 4s
+      retries: 3
+volumes:
+  telemetry:
