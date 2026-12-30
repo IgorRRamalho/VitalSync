@@ -25,11 +25,13 @@ try {
       await page.evaluate(() => document.fonts.ready);
       const size = await page.evaluate(() => document.body.scrollWidth);
       assert.equal(size, width, name + " overflows " + width + " " + size);
-      if (process.env.SHOTS && [1360, 320].includes(width))
+      if (process.env.SHOTS && [1360, 320].includes(width)) {
+        await page.waitForTimeout(950);
         await page.screenshot({
           path: process.env.SHOTS + "/" + name + width + ".png",
           fullPage: true,
         });
+      }
     }
     console.log(name, "responsive");
   };
@@ -37,13 +39,41 @@ try {
   await page.locator(".device").first().waitFor();
   assert.equal(await page.locator(".device").count(), 6);
   await check("dashboard");
+  await btn("Como integrar").click();
+  await btn("MQTT").click();
+  await page.getByText("vitalsync/+/readings").waitFor();
+  await page.keyboard.press("Escape");
   await tab("Laboratório");
   await btn("Decodificar").click();
   await page.getByRole("status").filter({ hasText: "178" }).waitFor();
+  const bits = () => page.locator(".bits").textContent();
+  assert.equal(await bits(), "10110010");
+  await page.locator(".bit-guide summary").click();
+  await page.getByText("128 + 32 + 16 + 2 = 178 bpm").waitFor();
+  await page.locator(".bit-guide summary").click();
   await check("lab");
+  await btn("00 4E").click();
+  assert.equal(await page.locator(".bits").count(), 0);
   await page.getByLabel("Valor hexadecimal").fill("00 4E");
   await btn("Decodificar").click();
   await page.getByRole("status").filter({ hasText: "78" }).waitFor();
+  assert.equal(await bits(), "01001110");
+  assert.equal(
+    await page.locator(".payload code").textContent(),
+    '{"hr_bpm":78}',
+  );
+  await page.getByLabel("Valor hexadecimal").fill("01 00 01");
+  await btn("Decodificar").click();
+  await page.getByRole("status").filter({ hasText: "256" }).waitFor();
+  assert.equal(await page.locator(".bits").count(), 0);
+  await page.getByLabel("Valor hexadecimal").fill("ZZ");
+  await btn("Decodificar").click();
+  await page.locator(".packet").getByRole("alert").waitFor();
+  for (const name of ["HPlus", "ID115", "Mi Band 4"]) {
+    await page.locator(".driver").filter({ hasText: name }).click();
+    await btn("Decodificar").click();
+    await page.locator(".payload code").filter({ hasText: "steps" }).waitFor();
+  }
   await tab("Replay");
   await page.locator(".track").first().waitFor();
   assert.equal(await page.locator(".track").count(), 6);
@@ -51,7 +81,29 @@ try {
   await page.waitForTimeout(850);
   await btn("Pausar").click();
   await page.locator(".moments button").first().click();
+  await page.locator(".focused .readout").filter({ hasText: "178" }).waitFor();
+  await page.getByText("Alerta aberto", { exact: true }).waitFor();
   await check("replay");
+  await btn("Testar limite").click();
+  await page.getByText("1 trecho acima do limite").waitFor();
+  const threshold = page.getByLabel("Limite simulado em bpm");
+  await threshold.fill("178");
+  await page.getByText("0 trechos acima do limite").waitFor();
+  await threshold.fill("150");
+  await page.getByText("1 trecho acima do limite").waitFor();
+  await page.locator(".simulation button").click();
+  await page.getByText("Alerta aberto", { exact: true }).waitFor();
+  await btn("Ver todas as fontes").click();
+  assert.equal(await page.locator(".track:visible").count(), 6);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await btn("Ampliar Pulseira 04").click();
+  await page.getByLabel("Métrica do replay").selectOption("battery");
+  await page.locator(".focused .readout").filter({ hasText: "64" }).waitFor();
+  await btn("Filtros").click();
+  await page.locator(".query select").first().selectOption("sensor-04");
+  await btn("Carregar").click();
+  assert.equal(await page.locator(".track").count(), 1);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await tab("Automações");
   await page.getByLabel("Nome", { exact: true }).fill("Teste de corrida");
   await page.getByLabel("Aplicar a").selectOption("d:sensor-04");

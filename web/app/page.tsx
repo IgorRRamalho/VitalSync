@@ -36,6 +36,7 @@ import {
 import { Brand, Card, useTask, Watch as Band } from "./ui";
 import { Details, RulesDialog } from "./forms";
 import { Logs } from "./logs";
+import { Signals, IntegrationGuide } from "./signals";
 import { Summary } from "./summary";
 import { BrowserBridge } from "./bluetooth";
 
@@ -307,7 +308,8 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
           </div>
         )}
         {noticeError && <p role="alert">{noticeError}</p>}
-        <div className="between heading">
+        <div className="between heading" key={tab}>
+          <Signals />
           <div>
             <h1>
               {
@@ -334,11 +336,12 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
                   : tab === 2
                     ? "Reconhecer registra a revisão. Uma leitura vencida mantém o alerta em aberto."
                     : tab === 3
-                      ? "Revise as medições no tempo, sem reenviar eventos."
+                      ? "Volte a um evento e veja o que aconteceu antes e depois."
                       : tab === 4
                         ? "Combine métricas e defina quem acompanha cada evento."
-                        : "Veja como o VitalSync transforma bytes em medições."}
+                        : "Veja como o VitalSync traduz o código da pulseira em uma medição."}
             </p>
+            {tab === 0 && !data.viewer && <IntegrationGuide />}
           </div>
           <div className="flex gap-2.5 actions">
             {!data.viewer && (tab === 0 || tab === 2 || tab === 4) && (

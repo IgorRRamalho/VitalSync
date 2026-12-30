@@ -179,10 +179,10 @@ function Battery({ value, low }: { value?: number; low: boolean }) {
 export function Watch({ protocol }: { protocol: string }) {
   const id = useId();
   const colors: Record<string, string> = {
-    gatt: "#424b69",
+    gatt: "#b9d92c",
     hplus: "#1f887f",
-    id115: "#5b5ed1",
-    "mi-band": "#2e3748",
+    id115: "#319ab9",
+    "mi-band": "#ff713c",
     "health-connect": "#4384ae",
     "apple-health": "#a15f57",
   };
@@ -345,5 +345,5 @@ export function useTask() {
       setBusy(false);
     }
   }
-  return { run, busy, error };
+  return { run, busy, error, clearError: () => setError("") };
 }

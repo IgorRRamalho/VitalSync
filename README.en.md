@@ -34,11 +34,12 @@ The screenshot shows synthetic readings in the browser demo. A new installation 
 ## Explore the interactive demo
 
 - Click **Simular 178 bpm**, then **Pausar batimentos**. The fourth device keeps sending battery data. After about ten seconds the original alert reports missing measurements. Switch to **Pausar tudo** to simulate a disconnect or **Sinal completo** to resume.
-- Use **Replay** to jump to a spike, change the playback speed and scrub across all six sources. This view is read-only.
+- Open **Replay** and select a spike to isolate its source. Use **Testar limite** to count runs strictly above a hypothetical heart rate threshold and jump to each one. Gaps split runs. No rules change and no alerts fire.
 - Combine up to four conditions in **Automações**. Try a heart rate above 150 bpm and battery below 70% for five seconds in Equipe B.
-- In **Laboratório**, change `00 B2` to `00 4E` and click **Decodificar**. Compare the decoded value without sending telemetry.
+- In **Laboratório**, change `00 B2` to `00 4E` and click **Decodificar**. Inspect the bits and copy the decoded JSON without sending telemetry.
+- Select **Como integrar** on the dashboard for concrete WebSocket, webhook, REST and MQTT examples.
 
-![Session replay across six devices](docs/readme/replay.png)
+![Session replay with a simulated threshold and a signal gap](docs/readme/replay.png)
 
 ## Integrations
 
