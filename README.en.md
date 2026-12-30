@@ -33,6 +33,8 @@ The screenshot shows synthetic readings in the browser demo. A new installation 
 
 ## Explore the interactive demo
 
+Open [Pulseiras](https://igorrramalho.github.io/VitalSync/#pulseiras) and select a reading to inspect its source. Drag across the watch or use the arrow keys to rotate it. Try a sprint in [Academia](https://igorrramalho.github.io/VitalSync/#academia), record 10,000 steps in [Benefícios](https://igorrramalho.github.io/VitalSync/#beneficios), or interrupt and restore the signal in [Campo](https://igorrramalho.github.io/VitalSync/#campo). The coupon and support ticket illustrate downstream applications. The public demo runs entirely in the browser.
+
 - Click **Simular 178 bpm**, then **Pausar batimentos**. The fourth device keeps sending battery data. After about ten seconds the original alert reports missing measurements. Switch to **Pausar tudo** to simulate a disconnect or **Sinal completo** to resume.
 - Open **Replay** and select a spike to isolate its source. Use **Testar limite** to count runs strictly above a hypothetical heart rate threshold and jump to each one. Gaps split runs. No rules change and no alerts fire.
 - Combine up to four conditions in **Automações**. Try a heart rate above 150 bpm and battery below 70% for five seconds in Equipe B.

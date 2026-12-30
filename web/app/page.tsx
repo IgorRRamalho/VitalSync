@@ -36,6 +36,7 @@ import {
 import { Brand, Card, useTask, Watch as Band } from "./ui";
 import { Details, RulesDialog } from "./forms";
 import { Logs } from "./logs";
+import { Showcase } from "./showcase";
 import { Signals, IntegrationGuide } from "./signals";
 import { Summary } from "./summary";
 import { BrowserBridge } from "./bluetooth";
@@ -306,6 +307,15 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
               <option value="3">Academia</option>
             </select>
           </div>
+        )}
+        {preview && tab === 0 && (
+          <Showcase
+            data={data}
+            inspect={(id) => {
+              setSelected(id);
+              setDialog("details");
+            }}
+          />
         )}
         {noticeError && <p role="alert">{noticeError}</p>}
         <div className="between heading" key={`heading-${tab}`}>

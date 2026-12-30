@@ -148,10 +148,50 @@ try {
       ["Visão geral", "Monitoramento"],
     ]) {
       await tab(name);
-      assert.deepEqual(await page.locator("main h1").allTextContents(), [title]);
-      assert.equal(await page.locator(".logs").count(), name === "Visão geral" ? 0 : 1);
+      assert.deepEqual(await page.locator("main h1").allTextContents(), [
+        title,
+      ]);
+      assert.equal(
+        await page.locator(".logs").count(),
+        name === "Visão geral" ? 0 : 1,
+      );
     }
   }
+  const scenes = page.locator(".showcase");
+  const model = scenes.getByRole("slider");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await model.press("End");
+  assert.equal(await model.getAttribute("aria-valuenow"), "14");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await btn("Academia").click();
+  await btn("Simular sprint").click();
+  await scenes.locator(".surge").filter({ hasText: "178" }).waitFor();
+  await btn("Encerrar sprint").click();
+  await check("academy");
+  await btn("Benefícios").click();
+  await scenes.getByLabel("Fonte de passos").selectOption("sensor-02");
+  await btn("Completar 10 mil passos").click();
+  await scenes.getByText("Cupom liberado").waitFor();
+  await check("benefits");
+  await tab("Histórico");
+  await page
+    .locator("tbody tr")
+    .filter({ hasText: "HPlus" })
+    .filter({ hasText: "10.000" })
+    .first()
+    .waitFor();
+  await tab("Visão geral");
+  await btn("Campo").click();
+  await btn("Simular perda de sinal").click();
+  await scenes.getByText("Aguardando sinal…").waitFor();
+  await scenes.getByText(/Chamado aberto/).waitFor({ timeout: 16000 });
+  await check("field");
+  await btn("Restaurar sinal").click();
+  await scenes.getByText("Central conectada").waitFor();
+  await btn("Ocultar casos de uso").click();
+  assert.equal(await scenes.locator(".case-stage").count(), 0);
+  await btn("Mostrar casos de uso").click();
+  await scenes.locator(".source-feed").waitFor();
   assert.deepEqual(errors, []);
   console.log("Demo OK");
 } finally {

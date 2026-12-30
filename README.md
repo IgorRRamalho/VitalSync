@@ -43,11 +43,21 @@ A **Pulseira 04** registrou 178 bpm. O limite está em 165 bpm. O cartão destac
 
 ## Explore a demo
 
+Abra [Pulseiras](https://igorrramalho.github.io/VitalSync/#pulseiras) e selecione uma leitura para ver a origem dos dados. Arraste sobre o relógio ou use as setas para girar o modelo. As outras abas mostram o que um aplicativo pode fazer com as mesmas leituras.
+
+| Exemplo | Experimente |
+| --- | --- |
+| [Academia](https://igorrramalho.github.io/VitalSync/#academia) | Simule um sprint e abra a curva de 178 bpm no painel do treinador. |
+| [Benefícios](https://igorrramalho.github.io/VitalSync/#beneficios) | Escolha uma pulseira, complete 10 mil passos e procure a leitura no Histórico. |
+| [Campo](https://igorrramalho.github.io/VitalSync/#campo) | Pause o sinal, aguarde o limite e restaure a conexão para encerrar o alerta. |
+
+O GitHub Pages simula essas ações no navegador. O cupom e o chamado ilustram integrações externas. Para conectar aparelhos e receber eventos em outro sistema, [instale o servidor](#rodar-com-docker).
+
 1. Clique em **Simular 178 bpm** e escolha **Pausar batimentos**. A Pulseira 04 continua enviando a bateria. Em cerca de dez segundos o alerta indica **Sem leitura recente**. Escolha **Pausar tudo** para simular a desconexão e **Sinal completo** para retomar os dados.
 2. Em **Replay**, clique no evento de frequência alta para ampliar a curva da Pulseira 04. Em **Testar limite**, arraste de 150 até 178 bpm. A simulação conta os trechos estritamente acima do limite, separa as lacunas e permite pular para cada ocorrência. Nenhuma regra é alterada e nenhum alerta é enviado.
 3. Em **Automações**, combine frequência acima de 150 bpm e bateria abaixo de 70% por cinco segundos para a Equipe B. Simule outro pico para disparar a regra.
 4. Em **Laboratório**, veja como o pacote Bluetooth `00 B2` vira `{"hr_bpm":178}`. Abra a explicação dos bits ou selecione `00 4E` e clique em **Decodificar**. O resultado muda para 78 bpm. Copie o JSON para testar seu aplicativo sem gravar uma leitura no hub.
-5. Abra **Como integrar** na visão geral. Compare um painel de treino via WebSocket, um alerta entregue por webhook, um ranking de passos entre marcas pela API e a automação de recarga por MQTT.
+5. Abra **Como integrar** na visão geral. Compare um painel de treino via WebSocket, um alerta entregue por webhook, um ranking de passos entre marcas pela API e um filtro de telemetria via MQTT.
 
 ![Replay da Pulseira 04 com um teste de limite e uma lacuna de sinal](docs/readme/replay.png)
 

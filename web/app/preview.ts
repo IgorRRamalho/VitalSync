@@ -191,7 +191,7 @@ function evaluate(at: number) {
     }
   }
 }
-function tick(at: number) {
+function tick(at: number, goal?: string) {
   sequence++;
   for (const d of devices) {
     const i = origins.indexOf(d.protocol);
@@ -223,7 +223,9 @@ function tick(at: number) {
       hr_bpm,
       battery: d.battery,
     };
-    if (d.steps != null) row.steps = d.steps + (sequence % 3 === 0 ? 2 : 1);
+    if (d.steps != null)
+      row.steps =
+        d.device_id === goal ? 10000 : d.steps + (sequence % 3 === 0 ? 2 : 1);
     if (i > 3) row.spo2 = 97 + Math.floor(Math.random() * 3);
     if (d.steps !== row.steps) d.last_step_change = at;
     if (at - (d.times.hr_bpm || 0) >= rules.silence_seconds) d.trend = [];
@@ -330,6 +332,17 @@ export function action(path: string, method: string, body?: unknown): unknown {
     viewers.push({ ...(body as Viewer), id: ++serial });
   } else if (url.startsWith("/viewers/")) {
     viewers = viewers.filter((v) => v.id !== Number(id));
+  } else if (url === "/preview/goal") {
+    // Keep the simulated goal in the same history as all other readings.
+    const device = devices.find((d) => d.device_id === body);
+    if (
+      device &&
+      device.steps != null &&
+      device.steps < 10000 &&
+      (device.protocol !== "mi-band" || loss === "live")
+    ) {
+      tick(now(), device.device_id);
+    }
   } else if (url === "/preview/peak") {
     loss = "live";
     spikeUntil = spikeUntil > now() ? 0 : now() + 18;

@@ -90,8 +90,8 @@ const routes = [
   [
     "MQTT",
     "Automação",
-    "Organize a recarga das pulseiras",
-    "No Node-RED, filtre o campo battery abaixo de 70% para avisar quais aparelhos recarregar antes da próxima turma.",
+    "Receba leituras por dispositivo",
+    "Assine os tópicos de leitura no seu sistema. Este exemplo filtra as mensagens com o campo battery abaixo de 70%.",
     "vitalsync/+/readings",
   ],
 ];
@@ -144,7 +144,7 @@ function RoutePreview({ data, channel }: { data: Snapshot; channel: string }) {
         {metric === "steps"
           ? "Top 3 · últimos contadores"
           : metric === "battery"
-            ? "Recarga · até 3 com menos bateria"
+            ? "Bateria abaixo de 70% · até 3 fontes"
             : "Treino · até 3 fontes ao vivo"}
       </small>
       {list.length === 0 ? (
