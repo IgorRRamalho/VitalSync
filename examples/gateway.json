@@ -1,0 +1,4 @@
+[
+  {"device":"band-01","address":"AA:BB:CC:00:00:01","protocol":"auto"},
+  {"device":"band-02","address":"AA:BB:CC:00:00:02","protocol":"id115","ido_poll":false}
+]

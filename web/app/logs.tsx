@@ -17,6 +17,7 @@ import {
   protocols,
   format,
   describe,
+  alertState,
 } from "./data";
 import { useTask } from "./ui";
 
@@ -51,7 +52,9 @@ function exportCSV(items: Reading[]) {
 export function Ack({ alert, onDone }: { alert: Alert; onDone?: () => void }) {
   const { run, busy, error } = useTask();
   return alert.resolved_at ? (
-    <span className="success">Encerrado {stamp(alert.resolved_at)}</span>
+    <span className="success">
+      {alertState(alert)} {stamp(alert.resolved_at)}
+    </span>
   ) : alert.acknowledged_at ? (
     <span className="success inline-flex items-center gap-1">
       <Check /> Reconhecido
@@ -93,7 +96,7 @@ export function Logs({
   const size = 25;
   const through = useRef<number | undefined>(undefined);
   const status = alerts
-    ? active.map((a) => a.id + "-" + a.acknowledged_at).join()
+    ? active.map((a) => a.id + "-" + a.acknowledged_at + a.status).join()
     : "";
   useEffect(() => {
     let current = true;
@@ -202,7 +205,12 @@ export function Logs({
                   <tr key={r.id}>
                     <td>{stamp(r.opened_at)}</td>
                     <td>{names.get(r.device_id) || r.device_id}</td>
-                    <td>{describe(r)}</td>
+                    <td>
+                      {describe(r)}
+                      {!r.resolved_at && alertState(r) && (
+                        <p>{alertState(r)}</p>
+                      )}
+                    </td>
                     <td>{r.threshold}</td>
                     <td>
                       <Ack alert={r} onDone={() => setRefresh((k) => k + 1)} />
@@ -212,7 +220,7 @@ export function Logs({
                   <tr key={r.id}>
                     <td>{stamp(r.timestamp)}</td>
                     <td>{names.get(r.device_id) || r.device_id}</td>
-                    <td>{protocols[r.protocol]}</td>
+                    <td>{protocols[r.protocol] || r.protocol}</td>
                     {[r.hr_bpm, r.spo2, r.steps, r.battery].map((v, i) => (
                       <td key={i}>{format(v)}</td>
                     ))}

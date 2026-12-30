@@ -1,7 +1,10 @@
 "use client";
-import { useState, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import {
   Search,
+  Rewind,
+  Workflow,
+  FlaskConical,
   SlidersHorizontal,
   LayoutGrid,
   History,
@@ -18,7 +21,18 @@ import {
   Moon,
   ClipboardList,
 } from "lucide-react";
-import { preview, request, useHub, label, type Device } from "./data";
+import { Workflows } from "./workflows";
+import { Lab } from "./lab";
+import { Replay } from "./replay";
+import {
+  preview,
+  groupList,
+  alertTitle,
+  request,
+  useHub,
+  label,
+  type Device,
+} from "./data";
 import { Brand, Card, useTask, Watch as Band } from "./ui";
 import { Details, RulesDialog } from "./forms";
 import { Logs } from "./logs";
@@ -80,6 +94,9 @@ const sections = [
   { title: "Visão geral", icon: LayoutGrid },
   { title: "Histórico", icon: History },
   { title: "Alertas", icon: Bell },
+  { title: "Replay", icon: Rewind },
+  { title: "Automações", icon: Workflow },
+  { title: "Laboratório", icon: FlaskConical },
 ];
 function Hub({ token, logout }: { token: string; logout: () => void }) {
   const { data, live, now } = useHub(token, logout);
@@ -87,6 +104,7 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
     [dialog, setDialog] = useState(""),
     [selected, setSelected] = useState(""),
     [search, setSearch] = useState(""),
+    [group, setGroup] = useState(""),
     [filter, setFilter] = useState("all"),
     [dark, setDark] = useState(true);
   useEffect(() => {
@@ -95,6 +113,55 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
+  const [notifying, setNotifying] = useState(false);
+  const [noticeError, setNoticeError] = useState("");
+  async function toggle() {
+    setNoticeError("");
+    if (notifying) {
+      setNotifying(false);
+      return;
+    }
+    try {
+      if (
+        !("Notification" in window) ||
+        (await Notification.requestPermission()) !== "granted"
+      )
+        throw Error();
+      setNotifying(true);
+    } catch {
+      setNoticeError(
+        "Notificações indisponíveis ou bloqueadas neste navegador.",
+      );
+    }
+  }
+  const previous = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    if (!data) return;
+    if (
+      notifying &&
+      "Notification" in window &&
+      Notification.permission === "granted"
+    ) {
+      for (const a of data.alerts)
+        if (
+          !previous.current.has(a.id) &&
+          (!data.viewer ||
+            !a.policy?.recipient ||
+            a.policy.recipient === data.viewer)
+        ) {
+          try {
+            new Notification("VitalSync · " + alertTitle(a), {
+              body: a.device_id,
+              tag: "alert-" + a.id,
+            });
+          } catch {
+            setNoticeError("O navegador não conseguiu exibir o aviso.");
+            setNotifying(false);
+          }
+        }
+    }
+    previous.current = new Set(data.alerts.map((a) => a.id));
+  }, [data, notifying]);
   function go(n: number, id = "") {
     setDialog("");
     setSelected(id);
@@ -118,12 +185,23 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
   const sample = data.devices.find((d) => d.device_id === "sensor-04");
   const active = data.alerts.filter((a) => !a.acknowledged_at).length;
   const visible = data.devices.filter((d: Device) => {
-    const matches = (label(d) + " " + d.device_id + " " + d.protocol)
+    const matches = (
+      label(d) +
+      " " +
+      d.device_id +
+      " " +
+      d.protocol +
+      " " +
+      (d.person || "") +
+      " " +
+      (d.group || "")
+    )
       .toLowerCase()
       .includes(search.toLowerCase().trim());
     const online = now - d.timestamp < data.rules.silence_seconds;
     return (
       matches &&
+      (!group || d.group === group) &&
       (filter === "all" ||
         (filter === "active" && online) ||
         (filter === "offline" && !online) ||
@@ -138,17 +216,19 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
         <div className="wrap bar">
           <Brand />
           <nav>
-            {sections.map(({ title, icon: Icon }, i) => (
-              <button
-                key={i}
-                onClick={() => go(i)}
-                aria-current={i === tab ? "page" : undefined}
-              >
-                <Icon />
-                {title}
-                {i === 2 && active > 0 && <b>{active}</b>}
-              </button>
-            ))}
+            {sections
+              .slice(0, data.viewer ? 1 : undefined)
+              .map(({ title, icon: Icon }, i) => (
+                <button
+                  key={i}
+                  onClick={() => go(i)}
+                  aria-current={i === tab ? "page" : undefined}
+                >
+                  <Icon />
+                  {title}
+                  {i === 2 && active > 0 && <b>{active}</b>}
+                </button>
+              ))}
           </nav>
           <div className="tools">
             <span className={"live " + (live ? "" : "lost")}>
@@ -183,6 +263,14 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
             Conexão interrompida. As leituras abaixo podem estar desatualizadas.
           </p>
         )}
+        {data.viewer && (
+          <div className="between flex-wrap gap-2 mb-4">
+            <p>Acesso de leitura · {data.viewer}</p>
+            <button className="btn small" onClick={toggle}>
+              {notifying ? "Desativar avisos" : "Ativar avisos"}
+            </button>
+          </div>
+        )}
         {preview && (
           <div className="sample-bar">
             <div>
@@ -203,6 +291,7 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
                 go(0);
                 setSearch("");
                 setFilter("all");
+                setGroup("");
                 void request(
                   "/preview/scenario",
                   "POST",
@@ -217,6 +306,7 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
             </select>
           </div>
         )}
+        {noticeError && <p role="alert">{noticeError}</p>}
         <div className="between heading">
           <div>
             <h1>
@@ -225,6 +315,9 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
                   "Monitoramento",
                   "Histórico de leituras",
                   "Registro de alertas",
+                  "Replay de sessão",
+                  "Automações",
+                  "Laboratório Bluetooth",
                 ][tab]
               }
             </h1>
@@ -238,11 +331,17 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
                   })
                 : tab === 1
                   ? "Cada linha representa uma leitura recebida. Exporte a página atual em CSV."
-                  : "Reconhecer um alerta registra sua revisão. A regra determina quando ele é encerrado."}
+                  : tab === 2
+                    ? "Reconhecer registra a revisão. Uma leitura vencida mantém o alerta em aberto."
+                    : tab === 3
+                      ? "Revise as medições no tempo, sem reenviar eventos."
+                      : tab === 4
+                        ? "Combine métricas e defina quem acompanha cada evento."
+                        : "Veja como o VitalSync transforma bytes em medições."}
             </p>
           </div>
           <div className="flex gap-2.5 actions">
-            {tab !== 1 && (
+            {!data.viewer && (tab === 0 || tab === 2 || tab === 4) && (
               <button className="btn" onClick={() => setDialog("rules")}>
                 <SlidersHorizontal />
                 Regras<span className="-ml-1 hidden sm:inline"> de alerta</span>
@@ -254,6 +353,7 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
                 onClick={() => {
                   setSearch("");
                   setFilter("all");
+                  setGroup("");
                   void request("/preview/peak", "POST");
                 }}
               >
@@ -261,7 +361,7 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
                 {sample.hr_bpm === 178 ? "Encerrar pico" : "Simular 178 bpm"}
               </button>
             )}
-            {tab === 0 && !preview && (
+            {tab === 0 && !preview && !data.viewer && (
               <button
                 className="btn primary"
                 onClick={() => setDialog("connect")}
@@ -274,7 +374,39 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
         </div>
         {tab === 0 ? (
           <>
-            <Summary data={data} now={now} alerts={() => go(2)} />
+            <Summary
+              data={data}
+              now={now}
+              alerts={() => (data.viewer ? setFilter("alerts") : go(2))}
+            />
+            {preview && sample && (
+              <div className="loss">
+                <span>
+                  <Radio /> {label(sample)} ·{" "}
+                  {data.loss === "live"
+                    ? "Simular perda de leitura"
+                    : data.loss === "offline"
+                      ? "Transmissão pausada"
+                      : "Só a bateria está chegando"}
+                </span>
+                <select
+                  aria-label="Sinal da Pulseira 04"
+                  value={data.loss}
+                  onChange={(e) =>
+                    void request("/preview/loss", "POST", e.target.value)
+                  }
+                >
+                  <option value="live">Sinal completo</option>
+                  <option value="stale">Pausar batimentos</option>
+                  <option value="offline">Pausar tudo</option>
+                </select>
+                {data.loss !== "live" && (
+                  <small>
+                    O estado muda em até {data.rules.silence_seconds + 2} s.
+                  </small>
+                )}
+              </div>
+            )}
             <div className="between toolbar">
               <h2>
                 Dispositivos <span className="count">{visible.length}</span>
@@ -291,6 +423,18 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
                       onChange={(e) => setSearch(e.target.value)}
                     />
                   </div>
+                  {!data.viewer && (group || groupList(data).length > 0) && (
+                    <select
+                      aria-label="Grupo"
+                      value={group}
+                      onChange={(e) => setGroup(e.target.value)}
+                    >
+                      <option value="">Todos os grupos</option>
+                      {groupList(data).map((g) => (
+                        <option key={g}>{g}</option>
+                      ))}
+                    </select>
+                  )}
                   <select
                     aria-label="Filtrar por status"
                     value={filter}
@@ -333,6 +477,7 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
                       onClick={() => {
                         setSearch("");
                         setFilter("all");
+                        setGroup("");
                       }}
                     >
                       Limpar filtros
@@ -371,6 +516,12 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
               </section>
             )}
           </>
+        ) : tab === 3 ? (
+          <Replay data={data} />
+        ) : tab === 4 ? (
+          <Workflows data={data} notifying={notifying} toggle={toggle} />
+        ) : tab === 5 ? (
+          <Lab data={data} />
         ) : (
           <Logs
             key={tab + selected}

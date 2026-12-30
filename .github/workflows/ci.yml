@@ -11,8 +11,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - run: python -m pip install -r requirements-dev.txt
-      - run: ruff check api edge && ruff format --check api edge
+      - run: ruff check api edge sdk examples && ruff format --check api edge sdk examples
       - run: python -m pytest -q
       - run: python edge/collector.py --help
       - name: Build dashboard and start hub
@@ -25,5 +28,10 @@ jobs:
             -H 'Content-Type: application/json' \
             -d '{"device_id":"ci","protocol":"gatt","characteristic":"2a37","hex":"0048"}' \
             | python -c 'import json,sys; assert json.load(sys.stdin)["latest"]["hr_bpm"] == 72'
+      - name: Check both SDKs against this disposable server
+        run: |
+          export API_KEY="$(./vitalsync key)" INGEST_KEY="$(./vitalsync ingest-key)"
+          python sdk/check.py
+          node sdk/check.mjs
       - if: always()
         run: ./vitalsync down

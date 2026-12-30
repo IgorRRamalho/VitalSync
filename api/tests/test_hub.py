@@ -155,7 +155,11 @@ def test_rules_and_restart(tmp_path):
     s = Store(path)
     assert s.rules.stationary_minutes == 1
     s.review(t + 302)
-    assert [a["kind"] for a in s.snapshot()["alerts"]] == ["silence"]
+    assert {a["kind"]: a["status"] for a in s.snapshot()["alerts"]} == {
+        "silence": "active",
+        "battery": "offline",
+        "stationary": "offline",
+    }
     s.prune(t + 32 * 86400)
     assert not s.snapshot()["devices"]
     s.db.close()
@@ -208,3 +212,191 @@ def test_denied_read_with_ingest_key(client):
     assert client.get(ROOT + "/history", headers=auth).status_code == 401
     assert client.delete(ROOT + "/devices/band:1", headers=auth).status_code == 401
     assert client.get(ROOT + "/history").headers["cache-control"] == "no-store"
+
+
+def test_expired_metric_is_not_recovery():
+    store = Store(":memory:", webhook=True)
+    t = int(time.time()) - 1000
+
+    def read(at, **values):
+        store.ingest([MobileReading(device_id="band", timestamp=t + at, **values)], t + at)
+
+    read(0, hr_bpm=178)
+    first = store.snapshot()["alerts"][0]["id"]
+    read(290, battery=80)
+    store.review(t + 301)
+    store.review(t + 310)
+    assert [(a["id"], a["status"]) for a in store.snapshot()["alerts"]] == [(first, "stale")]
+    assert [r[0] for r in store.db.execute("select event from outbox order by id")] == [
+        "alert.opened",
+        "alert.stale",
+    ]
+    store.review(t + 600)
+    assert {a["kind"]: a["status"] for a in store.snapshot()["alerts"]} == {
+        "high_hr": "offline",
+        "silence": "active",
+    }
+    read(605, hr_bpm=180)
+    assert store.snapshot()["alerts"][0]["id"] == first
+    assert store.snapshot()["alerts"][0]["status"] == "active"
+    read(610, hr_bpm=100)
+    assert store.snapshot()["alerts"] == []
+    assert (
+        store.db.execute("select status from alerts where id=?", (first,)).fetchone()[0]
+        == "resolved"
+    )
+
+
+def test_group_viewer_revoked_while_connected(client):
+    for device in ("a", "b"):
+        client.post(MOBILE, json={**DATA, "device_id": device})
+    assert client.put(ROOT + "/devices/a/profile", json={"group": "A", "person": "P1"}).is_success
+    token = client.post(ROOT + "/viewers", json={"name": "Supervisor", "group": "A"}).json()[
+        "token"
+    ]
+    auth = {"Authorization": "Bearer " + token}
+    snap = client.get(ROOT + "/snapshot", headers=auth).json()
+    assert [d["person"] for d in snap["devices"]] == ["P1"]
+    assert [a["device_id"] for a in snap["alerts"]] == ["a"]
+    assert client.get(ROOT + "/history", headers=auth).status_code == 401
+    assert client.post(BLE, json=FRAME, headers=auth).status_code == 401
+    with client.websocket_connect(ROOT + "/ws") as ws:
+        ws.send_json({"token": token})
+        assert len(ws.receive_json()["devices"]) == 1
+        assert client.delete(ROOT + "/viewers/1").is_success
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+    assert client.get(ROOT + "/snapshot", headers=auth).status_code == 401
+
+
+def test_lab_preview_session_and_automation(client):
+    drivers = client.get(ROOT + "/drivers").json()
+    for protocol, info in drivers.items():
+        assert client.post(
+            ROOT + "/decode",
+            json={
+                **FRAME,
+                "protocol": protocol,
+                "hex": info["hex"],
+                "characteristic": info["characteristic"],
+            },
+        ).is_success
+    assert client.get(ROOT + "/snapshot").json()["devices"] == []
+    assert client.post(ROOT + "/decode", json={**FRAME, "hex": "001212"}).status_code == 422
+    rule = {
+        "name": "Sprint",
+        "device_id": "a",
+        "conditions": [{"metric": "hr_bpm", "operator": "gt", "value": 100}],
+    }
+    assert client.post(ROOT + "/automations", json=rule).is_success
+    t = int(time.time())
+    packet = {
+        "records": [
+            {"device_id": "a", "protocol": "apple-health", "hr_bpm": 150, "timestamp": t},
+            {"device_id": "b", "hr_bpm": 140, "timestamp": t},
+        ]
+    }
+    assert client.post(ROOT + "/telemetry/batch", json=packet).json()["inserted"] == 2
+    assert client.post(ROOT + "/telemetry/batch", json=packet).json()["inserted"] == 0
+    snap = client.get(ROOT + "/snapshot").json()
+    session = client.get(ROOT + f"/session?start={t - 1}&end={t + 2}&device_id=a").json()
+    assert len(session["readings"]) == 1
+    assert (
+        session["alerts"] == snap["alerts"] and session["alerts"][0]["policy"]["name"] == "Sprint"
+    )
+    assert client.get(ROOT + "/session?start=0&end=100000").status_code == 422
+    assert client.delete(ROOT + "/automations/1").is_success
+    assert client.get(ROOT + "/alerts").json()["items"][0]["status"] == "cancelled"
+
+
+def test_duration_group_and_persistence(tmp_path):
+    from api.models import Automation, Profile
+
+    t = int(time.time()) - 1200
+    path = str(tmp_path / "store.db")
+    s = Store(path, webhook=True)
+    s.change_policy(
+        t,
+        Automation(
+            name="rule",
+            duration=20,
+            group="A",
+            webhook=False,
+            conditions=[
+                {"metric": "hr_bpm", "operator": "gt", "value": 115},
+                {"metric": "battery", "operator": "lte", "value": 40},
+            ],
+        ),
+    )
+
+    def sample(at, hr_bpm):
+        s.ingest(
+            [MobileReading(device_id="a", timestamp=t + at, hr_bpm=hr_bpm, battery=30)], t + at
+        )
+
+    sample(0, 122)
+    s.review(t + 21)
+    assert not s.snapshot()["alerts"]
+    s.set_profile("a", Profile(group="A"), t + 30)
+    sample(44, 100)
+    sample(50, 140)
+    s.review(t + 65)
+    assert not s.snapshot()["alerts"]
+    s.db.close()
+    s = Store(path, webhook=True)
+    s.review(t + 71)
+    assert [a["kind"] for a in s.snapshot()["alerts"]] == ["rule-1"]
+    s.review(t + 400)
+    s.ingest([MobileReading(device_id="a", timestamp=t + 401, hr_bpm=130)], t + 401)
+    assert s.snapshot()["alerts"][0]["status"] == "stale"
+    sample(410, 90)
+    assert not s.snapshot()["alerts"]
+    assert {a[0] for a in s.db.execute("SELECT DISTINCT alert_id FROM outbox")} == {2}
+    s.db.close()
+
+
+def test_mqtt_ack_and_retry():
+    from api.mqtt import drain_one
+
+    s = Store(":memory:", mqtt=True)
+    s.ingest([MobileReading(**DATA)], time.time())
+    sent = []
+
+    class Broker:
+        async def publish(self, topic, payload, qos, retain):
+            assert qos == 1 and not retain
+            sent.append(topic)
+            if len(sent) == 1:
+                raise OSError
+
+    async def loop():
+        with pytest.raises(OSError):
+            await drain_one(s.db, Broker())
+        while await drain_one(s.db, Broker()):
+            pass
+
+    asyncio.run(loop())
+    assert sent == ["vitalsync/band:1/readings"] * 2 + ["vitalsync/band:1/alerts"]
+    s.db.close()
+
+
+def test_upgrade_keeps_previous_alerts(tmp_path):
+    import sqlite3
+
+    path = str(tmp_path / "old.db")
+    db = sqlite3.connect(path)
+    db.executescript("""
+        CREATE TABLE alerts(id INTEGER PRIMARY KEY AUTOINCREMENT,device_id TEXT NOT NULL,
+        kind TEXT NOT NULL,value REAL,threshold REAL,opened_at REAL,acknowledged_at REAL,resolved_at REAL);
+        INSERT INTO alerts VALUES(1,'a','high_hr',180,165,120,124,130);
+        INSERT INTO alerts VALUES(2,'a','high_hr',170,165,140,145,NULL);
+    """)
+    db.close()
+    for _ in range(2):
+        store = Store(path)
+        rows = store.history("alerts", None, 5, 0)["items"]
+        assert [(r["status"], r["acknowledged_at"]) for r in rows] == [
+            ("active", 145),
+            ("resolved", 124),
+        ]
+        store.db.close()

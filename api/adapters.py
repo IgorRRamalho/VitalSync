@@ -79,3 +79,72 @@ ADAPTERS: dict[str, Adapter] = {
     "id115": ID115Adapter(),
     "mi-band": MiBandAdapter(),
 }
+
+# Examples are synthetic characteristic values, safe to preview in the packet lab.
+CATALOG = {
+    "gatt": {
+        "model": "BLE GATT",
+        "firmware": "Heart Rate / Battery",
+        "metrics": ["hr_bpm", "battery"],
+        "characteristic": "2a37",
+        "hex": "00 B2",
+    },
+    "hplus": {
+        "model": "HPlus",
+        "firmware": "Current Stats 33",
+        "metrics": ["hr_bpm", "steps", "battery"],
+        "characteristic": "current_stats",
+        "hex": "33 34 12 00 00 00 00 00 00 64 00 48 00 00",
+    },
+    "id115": {
+        "model": "ID115",
+        "firmware": "IDO / VeryFit 02 A0",
+        "metrics": ["hr_bpm", "steps", "battery"],
+        "characteristic": "0af7",
+        "hex": "02 A0 34 12 01 00 " + "00 " * 12 + "56",
+    },
+    "mi-band": {
+        "model": "Mi Band 4",
+        "firmware": "UUID 06 / 07 + GATT",
+        "metrics": ["steps", "battery", "hr_bpm"],
+        "characteristic": "00000007-0000-3512-2118-0009af100700",
+        "hex": "00 34 12",
+    },
+}
+
+
+def load_plugins(directory):
+    """Load locally installed, trusted parsers only. Never import from HTTP input."""
+    import importlib.util
+    import re
+    from pathlib import Path
+
+    if not directory:
+        return
+    for path in sorted(Path(directory).glob("*.py")):
+        if path.name.startswith("_"):
+            continue
+        spec = importlib.util.spec_from_file_location(f"vitalsync_driver_{path.stem}", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        name = module.PROTOCOL
+        if (
+            not re.fullmatch(r"[a-z][a-z0-9-]{1,39}", name)
+            or name in ADAPTERS
+            or name in ("apple-health", "rest", "open-wearables", "health-connect")
+        ):
+            raise ValueError(f"Invalid or duplicate driver {name}")
+        info = module.INFO
+        if not set(CATALOG["gatt"]).issubset(info):
+            raise ValueError(f"Missing metadata in {path.name}")
+        driver = module.Adapter()
+        result = driver.parse(info["characteristic"], bytes.fromhex(info["hex"]))
+        if not result or not set(result) <= set(info["metrics"]) <= {
+            "hr_bpm",
+            "battery",
+            "steps",
+            "spo2",
+        }:
+            raise ValueError(f"Invalid sample for {name}")
+        ADAPTERS[name] = driver
+        CATALOG[name] = info

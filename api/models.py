@@ -75,12 +75,19 @@ class HeartRateBatch(Model):
 
 
 class Packet(Source):
-    protocol: Literal["gatt", "hplus", "id115", "mi-band"]
+    protocol: str = Field(max_length=40)
     characteristic: str = Field(min_length=1, max_length=64)
     hex: str = Field(min_length=2, max_length=1536, pattern=r"^[a-fA-F0-9 ]+$")
 
     def decode(self):
-        values = ADAPTERS[self.protocol].parse(self.characteristic, bytes.fromhex(self.hex))
+        if self.protocol not in ADAPTERS:
+            raise ValueError("Unknown BLE protocol")
+        try:
+            values = ADAPTERS[self.protocol].parse(self.characteristic, bytes.fromhex(self.hex))
+            if not isinstance(values, dict) or not set(values) <= set(METRICS):
+                raise ValueError("Invalid driver result")
+        except Exception as exc:
+            raise ValueError("Invalid characteristic or packet for this protocol") from exc
         return Reading(
             device_id=self.device_id,
             timestamp=self.timestamp,
@@ -98,3 +105,51 @@ class Rules(Model):
 
 class Name(Model):
     name: str = Field(min_length=1, max_length=56, pattern=r"^[^\x00-\x1f]+$")
+
+
+Alias = Annotated[str, Field(max_length=48, pattern=r"^[^\x00-\x1f]*$")]
+
+
+class Profile(Model):
+    group: Alias = ""
+    person: Alias = ""
+
+
+class Condition(Model):
+    metric: Literal["hr_bpm", "steps", "battery", "spo2"]
+    operator: Literal["gt", "lt", "gte", "lte"]
+    value: float = Field(ge=0, le=4294967295, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def limits(self):
+        if (
+            self.value
+            > {"hr_bpm": 300, "steps": 4294967295, "battery": 100, "spo2": 100}[self.metric]
+        ):
+            raise ValueError("Outside metric range")
+        return self
+
+
+class Automation(Model):
+    name: Alias = Field(min_length=1)
+    device_id: DeviceID | None = None
+    group: Alias = ""
+    conditions: list[Condition] = Field(min_length=1, max_length=4)
+    duration: int = Field(default=0, strict=True, ge=0, le=86400)
+    webhook: bool = True
+    recipient: Alias = ""
+
+    @model_validator(mode="after")
+    def scope(self):
+        if self.group and self.device_id:
+            raise ValueError("Select a group or device")
+        return self
+
+
+class ImportBatch(Model):
+    records: list[MobileReading] = Field(min_length=1, max_length=500)
+
+
+class Viewer(Model):
+    name: Alias = Field(min_length=1)
+    group: Alias = Field(min_length=1)

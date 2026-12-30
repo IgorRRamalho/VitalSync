@@ -12,6 +12,8 @@ import {
   type Rules,
   preview,
   describe,
+  alertState,
+  groupList,
   request,
   format,
   label,
@@ -35,7 +37,7 @@ export function RulesDialog({
     ["silence_seconds", "Sem sinal por (segundos)", 10, 604800],
     ["stationary_minutes", "Sem novos passos (minutos, 0 desativa)", 0, 1440],
   ];
-  if (preview) options.splice(2);
+
   return (
     <Modal title="Regras de alerta" close={close}>
       <p>
@@ -74,8 +76,8 @@ export function RulesDialog({
         <div className="hint my-5">
           {preview ? (
             <p>
-              As alterações valem só nesta aba. Instale o VitalSync para
-              configurar webhooks e alertas de inatividade.
+              As alterações valem só nesta aba. Instale o VitalSync para enviar
+              webhooks.
             </p>
           ) : (
             <>
@@ -142,40 +144,91 @@ export function Details({
         <Watch protocol={d.protocol} />
         <div className="min-w-0">
           <strong className="truncate block">{d.device_id}</strong>
-          <p>{protocols[d.protocol]}</p>
+          <p>{protocols[d.protocol] || d.protocol}</p>
         </div>
       </div>
-      <form
-        className="flex gap-2 my-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          run(async () => {
-            await request(path, "PUT", { name: name.trim() });
-            close();
-          });
-        }}
-      >
-        <input
-          aria-label="Nome do dispositivo"
-          required
-          maxLength={56}
-          className="min-w-0 flex-1"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <button
-          disabled={busy || !name.trim() || name === label(d)}
-          className="btn"
+      {!data.viewer && (
+        <form
+          className="flex gap-2 my-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(async () => {
+              await request(path, "PUT", { name: name.trim() });
+              close();
+            });
+          }}
         >
-          Renomear
-        </button>
-      </form>
+          <input
+            aria-label="Nome do dispositivo"
+            required
+            maxLength={56}
+            className="min-w-0 flex-1"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <button
+            disabled={busy || !name.trim() || name === label(d)}
+            className="btn"
+          >
+            Renomear
+          </button>
+        </form>
+      )}
+      {data.viewer ? (
+        <p className="my-4">
+          {d.group} · {d.person}
+        </p>
+      ) : (
+        <form
+          className="profile"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const form = new FormData(e.currentTarget);
+            run(async () => {
+              await request(path + "/profile", "PUT", Object.fromEntries(form));
+              close();
+            });
+          }}
+        >
+          <label>
+            Grupo
+            <input
+              name="group"
+              list="teams"
+              placeholder="Ex. Equipe A"
+              maxLength={48}
+              defaultValue={d.group}
+            />
+          </label>
+          <datalist id="teams">
+            {groupList(data).map((g) => (
+              <option key={g} value={g} />
+            ))}
+          </datalist>
+          <label>
+            Pessoa
+            <input
+              name="person"
+              placeholder="Ex. Atleta 08"
+              maxLength={48}
+              defaultValue={d.person}
+            />
+          </label>
+          <button className="btn" disabled={busy}>
+            Salvar
+          </button>
+        </form>
+      )}
       {data.alerts
         .filter((a) => a.device_id === d.device_id)
         .map((a) => (
           <div className="between notice" key={a.id}>
-            {describe(a)}
-            <Ack alert={a} />
+            <span>
+              {describe(a)}
+              <br />
+              {alertState(a)}
+            </span>
+            {!data.viewer && <Ack alert={a} />}
           </div>
         ))}
       {d.trend.length > 1 && (
@@ -202,40 +255,45 @@ export function Details({
           <small>{d.times[k] ? stamp(d.times[k]) : "Sem leitura"}</small>
         </div>
       ))}
-      <button className="btn primary my-4 w-full" onClick={history}>
-        Ver histórico
-        <ArrowRight />
-      </button>
-      {error && <p role="alert">{error}</p>}
-      {remove ? (
-        <div className="hint">
-          <p>
-            Apagar todas as leituras e alertas deste dispositivo? A exclusão é
-            permanente. Pare o envio na origem para evitar um novo cadastro.
-          </p>
-          <div className="flex justify-end gap-2 mt-3">
-            <button className="btn" onClick={() => setRemove(false)}>
-              Cancelar
+      {!data.viewer && (
+        <>
+          <button className="btn primary my-4 w-full" onClick={history}>
+            Ver histórico
+            <ArrowRight />
+          </button>
+          {error && <p role="alert">{error}</p>}
+          {remove ? (
+            <div className="hint">
+              <p>
+                Apagar todas as leituras e alertas deste dispositivo? A exclusão
+                é permanente. Pare o envio na origem para evitar um novo
+                cadastro.
+              </p>
+              <div className="flex justify-end gap-2 mt-3">
+                <button className="btn" onClick={() => setRemove(false)}>
+                  Cancelar
+                </button>
+                <button
+                  className="btn danger"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await request(path, "DELETE");
+                      close();
+                    })
+                  }
+                >
+                  Apagar tudo
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button className="btn text w-full" onClick={() => setRemove(true)}>
+              <Trash2 />
+              Excluir dispositivo
             </button>
-            <button
-              className="btn danger"
-              disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  await request(path, "DELETE");
-                  close();
-                })
-              }
-            >
-              Apagar tudo
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button className="btn text w-full" onClick={() => setRemove(true)}>
-          <Trash2 />
-          Excluir dispositivo
-        </button>
+          )}
+        </>
       )}
     </Modal>
   );

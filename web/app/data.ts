@@ -29,13 +29,18 @@ export type Reading = {
 };
 export type Device = Omit<Reading, "id"> & {
   trend: number[];
+  group?: string;
+  person?: string;
+  last_step_change?: number;
   times: Record<string, number>;
   name: string | null;
 };
 export type Alert = {
   id: number;
   device_id: string;
-  kind: keyof typeof reasons;
+  kind: string;
+  policy?: Rule;
+  status?: string;
   threshold: number;
   value: number;
   opened_at: number;
@@ -51,6 +56,11 @@ export type Rules = {
 export type Snapshot = {
   now: number;
   devices: Device[];
+  automations: Rule[];
+  viewers: Viewer[];
+  viewer?: string;
+  mqtt: boolean;
+  loss?: string;
   alerts: Alert[];
   rules: Rules;
   deliveries: Record<string, number>;
@@ -83,13 +93,15 @@ export function age(t: number, now: number) {
           : stamp(t);
 }
 export function describe(a: Alert) {
-  const u = {
-    high_hr: " bpm",
-    battery: "%",
-    silence: " s",
-    stationary: " min",
-  }[a.kind];
-  return reasons[a.kind] + " · " + format(a.value) + u;
+  const u =
+    {
+      high_hr: " bpm",
+      battery: "%",
+      silence: " s",
+      stationary: " min",
+    }[a.kind as keyof typeof reasons] ||
+    units[a.policy?.conditions[0].metric ?? "hr_bpm"];
+  return alertTitle(a) + " · " + format(a.value) + u;
 }
 export async function request<T>(
   path: string,
@@ -119,6 +131,10 @@ export async function request<T>(
     throw Error("Chave inválida. Use a chave de acesso do painel.");
   if (res.status === 409)
     throw Error("O alerta já foi reconhecido ou encerrado.");
+  if (res.status === 413)
+    throw Error(
+      "Mais de 10 mil registros. Reduza o intervalo ou escolha um dispositivo.",
+    );
   if (res.status === 422)
     throw Error("Dados inválidos. Confira os campos e tente novamente.");
   if (!res.ok) throw Error("Falha ao concluir a operação. Tente novamente.");
@@ -186,3 +202,58 @@ export function useHub(token: string, logout: () => void) {
   }, [token, logout]);
   return { data, live, now };
 }
+
+export const metrics = {
+  hr_bpm: "Frequência",
+  battery: "Bateria",
+  steps: "Passos",
+  spo2: "SpO₂",
+};
+export const ops = { gt: ">", gte: "≥", lt: "<", lte: "≤" };
+export const units = {
+  hr_bpm: " bpm",
+  battery: "%",
+  steps: " passos",
+  spo2: "%",
+};
+export type Metric = keyof typeof metrics;
+export type Condition = {
+  metric: Metric;
+  operator: keyof typeof ops;
+  value: number;
+};
+export type Rule = {
+  id: number;
+  name: string;
+  conditions: Condition[];
+  device_id: string | null;
+  group: string;
+  duration: number;
+  webhook: boolean;
+  recipient: string;
+};
+export type Viewer = { id: number; name: string; group: string };
+export type Session = { readings: Reading[]; alerts: Alert[] };
+export type Driver = {
+  model: string;
+  firmware: string;
+  metrics: Metric[];
+  characteristic: string;
+  hex: string;
+};
+export const alertTitle = (a: Alert) =>
+  a.policy?.name || reasons[a.kind as keyof typeof reasons] || a.kind;
+export const alertState = (a: Alert) =>
+  a.status === "offline"
+    ? "Dispositivo sem sinal"
+    : a.status === "stale"
+      ? "Sem leitura recente"
+      : a.status === "cancelled"
+        ? "Regra removida do dispositivo"
+        : a.resolved_at
+          ? "Encerrado"
+          : "";
+export const groupList = (data: Snapshot) =>
+  Array.from(
+    new Set(data.devices.map((d) => d.group || "").filter(Boolean)),
+  ).sort();

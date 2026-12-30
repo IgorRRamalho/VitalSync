@@ -15,7 +15,8 @@ import {
   format,
   label,
   protocols,
-  reasons,
+  alertTitle,
+  alertState,
   type Alert,
   type Device,
 } from "./data";
@@ -278,7 +279,8 @@ export function Card({
             <h3 className="truncate">{label(d)}</h3>
             <span className="source">
               {mobile ? <Smartphone /> : <Bluetooth />}
-              {protocols[d.protocol]}
+              {protocols[d.protocol] || d.protocol}
+              {d.group && <span className="truncate"> · {d.group}</span>}
             </span>
           </div>
         </div>
@@ -314,7 +316,7 @@ export function Card({
           {a ? (
             <>
               <TriangleAlert />
-              {reasons[a.kind]}
+              {alertState(a) || alertTitle(a)}
             </>
           ) : (
             <>

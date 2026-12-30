@@ -15,3 +15,17 @@ out/
 *.log
 .DS_Store
 web/next-env.d.ts
+plugins/*.py
+edge/*.json
+companion/ios/*.xcodeproj/
+companion/android/.gradle/
+companion/android/local.properties
+companion/android/**/build/
+companion/android/.idea/
+companion/android/.kotlin/
+companion/android/*.iml
+*.apk
+*.ipa
+*.xcuserstate
+*.egg-info/
+sdk/python/build/

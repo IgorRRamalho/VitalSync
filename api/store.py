@@ -4,11 +4,17 @@ import json
 import sqlite3
 import time
 
-from .models import METRICS, Reading, Rules
+from .engine import conditions
+from .models import METRICS, Automation, Reading, Rules
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS viewers(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, team TEXT, token_hash TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS automations(id INTEGER PRIMARY KEY AUTOINCREMENT, config TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS timers(device_id TEXT, kind TEXT, since REAL, PRIMARY KEY(device_id,kind));
+CREATE TABLE IF NOT EXISTS mqtt_queue(id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT,topic TEXT,payload TEXT,created REAL);
+
 CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY, rules TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS devices(
     device_id TEXT PRIMARY KEY, name TEXT, state TEXT NOT NULL
@@ -38,24 +44,93 @@ CREATE INDEX IF NOT EXISTS delivery_order ON outbox(alert_id, status, id);
 
 
 class Store:
-    def __init__(self, path: str, webhook=False, retention_days=30):
+    def __init__(self, path: str, webhook=False, retention_days=30, mqtt=False):
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        # Additive migration for existing v1 databases.
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(alerts)")}
+        with self.db:
+            if "status" not in columns:
+                self.db.execute(
+                    "ALTER TABLE alerts ADD COLUMN status TEXT NOT NULL DEFAULT 'active'"
+                )
+                self.db.execute("UPDATE alerts SET status='resolved' WHERE resolved_at IS NOT NULL")
+            if "policy" not in columns:
+                self.db.execute("ALTER TABLE alerts ADD COLUMN policy TEXT")
+        self.policies = {
+            row["id"]: Automation.model_validate_json(row["config"])
+            for row in self.db.execute("SELECT * FROM automations")
+        }
+        self.mqtt = mqtt
         self.webhook = webhook
+        self.load_settings(retention_days)
+
+    @staticmethod
+    def alert_dict(row):
+        alert = dict(row)
+        if alert["policy"]:
+            alert["policy"] = json.loads(alert["policy"])
+        return alert
+
+    def load_settings(self, retention_days):
         self.retention = retention_days * 86400
         row = self.db.execute("SELECT rules FROM settings WHERE id=1").fetchone()
         self.rules = Rules.model_validate_json(row[0]) if row else Rules()
 
-    def snapshot(self):
+    def session(self, start, end, device_id=None):
+        params = [start, end]
+        where = "at BETWEEN ? AND ?"
+        if device_id:
+            where += " AND device_id=?"
+            params.append(device_id)
+        rows = self.db.execute(
+            f"SELECT id,device_id,protocol,at AS timestamp,hr_bpm,spo2,steps,battery FROM readings WHERE {where} ORDER BY at,id LIMIT 10001",
+            params,
+        ).fetchall()
+        if len(rows) > 10000:
+            raise ValueError("Narrow the time range")
+        sql = "SELECT * FROM alerts WHERE coalesce(resolved_at,?)>=? AND opened_at<=?"
+        args = [end, start, end]
+        if device_id:
+            sql += " AND device_id=?"
+            args.append(device_id)
+        alerts = self.db.execute(sql + " ORDER BY opened_at LIMIT 10001", args).fetchall()
+        if len(alerts) > 10000:
+            raise ValueError("Narrow the time range")
+        return {"readings": list(map(dict, rows)), "alerts": list(map(self.alert_dict, alerts))}
+
+    def snapshot(self, viewer=None):
         devices = []
         for row in self.db.execute("SELECT * FROM devices ORDER BY device_id"):
             devices.append(dict(name=row["name"], **json.loads(row["state"])))
         alerts = self.db.execute("SELECT * FROM alerts WHERE resolved_at IS NULL ORDER BY id DESC")
         deliveries = dict(self.db.execute("SELECT status, count(*) FROM outbox GROUP BY status"))
+        if viewer:
+            devices = [d for d in devices if d.get("group") == viewer["team"]]
+            ids = {d["device_id"] for d in devices}
+            return {
+                "devices": devices,
+                "alerts": [self.alert_dict(a) for a in alerts if a["device_id"] in ids],
+                "viewer": viewer["name"],
+                "automations": [],
+                "viewers": [],
+                "rules": self.rules.model_dump(),
+                "webhook": False,
+                "mqtt": False,
+                "deliveries": {},
+                "now": time.time(),
+            }
         return {
+            "viewers": list(
+                map(
+                    dict, self.db.execute('SELECT id,name,team AS "group" FROM viewers ORDER BY id')
+                )
+            ),
             "devices": devices,
-            "alerts": list(map(dict, alerts)),
+            "alerts": list(map(self.alert_dict, alerts)),
+            "automations": [dict(id=k, **v.model_dump()) for k, v in self.policies.items()],
+            "mqtt": self.mqtt,
             "rules": self.rules.model_dump(),
             "webhook": self.webhook,
             "deliveries": deliveries,
@@ -86,6 +161,19 @@ class Store:
                 if not result.rowcount:
                     continue
                 inserted += 1
+                if self.mqtt:
+                    self.publish(
+                        r.device_id,
+                        "readings",
+                        dict(
+                            id=result.lastrowid,
+                            device_id=r.device_id,
+                            protocol=r.protocol,
+                            timestamp=ts,
+                            **fields,
+                        ),
+                        now,
+                    )
                 row = self.db.execute(
                     "SELECT state FROM devices WHERE device_id=?", (r.device_id,)
                 ).fetchone()
@@ -122,45 +210,94 @@ class Store:
                     self.evaluate(state, now)
         return inserted
 
+    def publish(self, did, topic, value, now):
+        self.db.execute(
+            "INSERT INTO mqtt_queue(device_id,topic,payload,created) VALUES (?,?,?,?)",
+            (did, f"vitalsync/{did}/{topic}", json.dumps(value), now),
+        )
+
     def evaluate(self, state, now):
         if not state.get("monitored"):
             return
-        rules = self.rules
         did = state["device_id"]
-        age = now - state["timestamp"]
-        quiet = rules.silence_seconds
-        conditions = {}
-        if age >= quiet:
-            conditions["silence"] = (int(age), quiet)
-        if (
-            now - state["times"].get("hr_bpm", 0) < quiet
-            and state.get("hr_bpm", 0) > rules.hr_limit
-        ):
-            conditions["high_hr"] = (state["hr_bpm"], rules.hr_limit)
-        if (
-            state.get("battery", 101) <= rules.battery_limit
-            and now - state["times"]["battery"] < quiet
-        ):
-            conditions["battery"] = (state["battery"], rules.battery_limit)
-        if rules.stationary_minutes and now - state["times"].get("steps", 0) < quiet:
-            minutes = int((now - state["last_step_change"]) / 60)
-            if minutes >= rules.stationary_minutes:
-                conditions["stationary"] = (minutes, rules.stationary_minutes)
-        current = dict(
-            self.db.execute(
-                "SELECT kind,id FROM alerts WHERE device_id=? AND resolved_at IS NULL",
+        results = conditions(state, self.rules, self.policies, now)
+        current = {
+            row["kind"]: row
+            for row in self.db.execute(
+                "SELECT id,kind,status FROM alerts WHERE device_id=? AND resolved_at IS NULL",
                 (did,),
             )
-        )
-        for kind in current.keys() - conditions.keys():
-            self.db.execute("UPDATE alerts SET resolved_at=? WHERE id=?", (now, current[kind]))
-            self.enqueue("alert.resolved", current[kind], now)
-        for kind in conditions.keys() - current.keys():
+        }
+        timers = dict(self.db.execute("SELECT kind,since FROM timers WHERE device_id=?", (did,)))
+        for kind in timers:
+            if kind not in results or results[kind].status != "active":
+                self.db.execute("DELETE FROM timers WHERE device_id=? AND kind=?", (did, kind))
+        for kind, alert in current.items():
+            status = results[kind].status if kind in results else "cancelled"
+            if status == alert["status"]:
+                continue
+            end = now if status in ("resolved", "cancelled") else None
+            self.db.execute(
+                "UPDATE alerts SET status=?,resolved_at=? WHERE id=?", (status, end, alert["id"])
+            )
+            self.enqueue("alert." + ("resumed" if status == "active" else status), alert["id"], now)
+
+        for kind, outcome in results.items():
+            if kind in current or outcome.status != "active":
+                continue
+            policy = outcome.policy
+            if policy and policy.duration:
+                if kind not in timers:
+                    self.db.execute("INSERT INTO timers VALUES(?,?,?)", (did, kind, now))
+                    continue
+                if now - timers[kind] < policy.duration:
+                    continue
+                self.db.execute("DELETE FROM timers WHERE device_id=? AND kind=?", (did, kind))
             row = self.db.execute(
-                "INSERT INTO alerts(device_id,kind,value,threshold,opened_at) VALUES(?,?,?,?,?)",
-                (did, kind, *conditions[kind], now),
+                "INSERT INTO alerts(device_id,kind,value,threshold,opened_at,policy) VALUES(?,?,?,?,?,?)",
+                (
+                    did,
+                    kind,
+                    outcome.value,
+                    outcome.threshold,
+                    now,
+                    policy.model_dump_json() if policy else None,
+                ),
             )
             self.enqueue("alert.opened", row.lastrowid, now)
+
+    def set_profile(self, did, profile, now):
+        with self.db:
+            row = self.db.execute("SELECT state FROM devices WHERE device_id=?", (did,)).fetchone()
+            if not row:
+                return False
+            state = json.loads(row[0])
+            state.update(profile.model_dump())
+            self.db.execute(
+                "UPDATE devices SET state=? WHERE device_id=?", (json.dumps(state), did)
+            )
+            self.evaluate(state, now)
+            return True
+
+    def change_policy(self, now, policy=None, remove=None):
+        old = self.policies.copy()
+        try:
+            with self.db:
+                if policy:
+                    key = self.db.execute(
+                        "INSERT INTO automations(config) VALUES(?)", (policy.model_dump_json(),)
+                    ).lastrowid
+                    self.policies[key] = policy
+                else:
+                    key = remove
+                    self.db.execute("DELETE FROM automations WHERE id=?", (key,))
+                    del self.policies[key]
+                for row in self.db.execute("SELECT state FROM devices"):
+                    self.evaluate(json.loads(row[0]), now)
+                return key
+        except Exception:
+            self.policies = old
+            raise
 
     def review(self, now, rules=None):
         with self.db:
@@ -182,9 +319,13 @@ class Store:
             return result.rowcount
 
     def enqueue(self, event, alert_id, now):
-        if self.webhook:
-            row = self.db.execute("SELECT * FROM alerts WHERE id=?", (alert_id,)).fetchone()
-            payload = json.dumps({"event": event, "alert": dict(row)})
+        row = self.db.execute("SELECT * FROM alerts WHERE id=?", (alert_id,)).fetchone()
+        alert = self.alert_dict(row)
+        message = {"event": event, "alert": alert, "at": now}
+        if self.mqtt:
+            self.publish(row["device_id"], "alerts", message, now)
+        if self.webhook and (not alert["policy"] or alert["policy"]["webhook"]):
+            payload = json.dumps(message)
             self.db.execute(
                 "INSERT INTO outbox(alert_id,event,payload,due) VALUES(?,?,?,?)",
                 (alert_id, event, payload, now),
@@ -209,12 +350,13 @@ class Store:
         rows = self.db.execute(
             sql + f" ORDER BY {order} LIMIT ? OFFSET ?", (*args, limit + 1, offset)
         )
-        items = list(map(dict, rows))
+        items = list(map(self.alert_dict if table == "alerts" else dict, rows))
         return {"items": items[:limit], "more": len(items) > limit, "through": through}
 
     def prune(self, now):
         cutoff = now - self.retention
         with self.db:
+            self.db.execute("DELETE FROM mqtt_queue WHERE created < ?", (cutoff,))
             self.db.execute("DELETE FROM readings WHERE at < ?", (cutoff,))
             self.db.execute("DELETE FROM alerts WHERE resolved_at < ?", (cutoff,))
             for row in self.db.execute("SELECT device_id,state FROM devices"):
@@ -234,5 +376,5 @@ class Store:
                 )
 
     def delete(self, device_id):
-        for table in ("devices", "readings", "alerts"):
+        for table in ("devices", "readings", "alerts", "timers", "mqtt_queue"):
             self.db.execute(f"DELETE FROM {table} WHERE device_id=?", (device_id,))

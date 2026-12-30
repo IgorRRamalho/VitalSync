@@ -29,7 +29,29 @@
 
 ![Six sources and one reading above the threshold](docs/readme/dashboard.png)
 
-The screenshot shows synthetic readings sent to the API. A new installation starts empty. The interface is in Brazilian Portuguese. [View the light theme](docs/readme/light.png).
+The screenshot shows synthetic readings in the browser demo. A new installation starts empty. The interface is in Brazilian Portuguese. [View the light theme](docs/readme/light.png).
+
+## Explore the interactive demo
+
+- Click **Simular 178 bpm**, then **Pausar batimentos**. The fourth device keeps sending battery data. After about ten seconds the original alert reports missing measurements. Switch to **Pausar tudo** to simulate a disconnect or **Sinal completo** to resume.
+- Use **Replay** to jump to a spike, change the playback speed and scrub across all six sources. This view is read-only.
+- Combine up to four conditions in **Automações**. Try a heart rate above 150 bpm and battery below 70% for five seconds in Equipe B.
+- In **Laboratório**, change `00 B2` to `00 4E` and click **Decodificar**. Compare the decoded value without sending telemetry.
+
+![Session replay across six devices](docs/readme/replay.png)
+
+## Integrations
+
+| Goal | Starting point |
+| --- | --- |
+| Collect from multiple BLE sensors | [Gateway](edge/collector.py) with characteristic detection, independent reconnects and a persistent SQLite queue. Copy [gateway.json](examples/gateway.json), edit the addresses and run `python edge/collector.py --config sensors.json` with `INGEST_KEY` set. |
+| Send phone data on demand | [Android and iOS companion apps](companion) read permitted samples from Health Connect and HealthKit. |
+| Build a client | [Python and TypeScript SDKs](sdk), REST, read-only replay and WebSockets. |
+| Manage groups | Assign group and person aliases on each card. Create revocable live viewer keys under **Automações**. |
+| Integrate external systems | Configure [MQTT](docs/integration.md#mqtt) for readings and alerts, or signed webhooks for alert transitions. |
+| Add device support | Install a trusted [parser plugin](examples/demo_band.py) in `plugins/` and restart. Check the packet lab before sending real data. |
+
+The Pages build is an isolated browser demo. Hardware, persistent storage, authentication and external delivery require a local installation.
 
 ## Run with Docker
 
@@ -72,7 +94,7 @@ export INGEST_KEY="$(./vitalsync ingest-key)"
 python edge/collector.py --address "$ADDRESS" --device sensor-01 --protocol gatt
 ```
 
-Use `--url` to select a remote hub. The collector buffers up to 300 frames in memory and reconnects after a disconnect. Repeat with a different ID for each sensor.
+Use `--url` to select a remote hub. The gateway queues unsent frames in `~/.vitalsync/gateway.sqlite` across restarts. Each configured sensor reconnects independently. Monitor disk space and keep the queue private.
 
 ## Protocols
 
@@ -85,7 +107,7 @@ Use `--url` to select a remote hub. The collector buffers up to 300 frames in me
 | Health Connect | Flat readings or heart rate sample batches | BPM, SpO₂, steps, battery |
 | Apple Health, Open Wearables, REST | Client-normalized JSON | Supplied metrics |
 
-Support refers to [specific payloads](docs/integration.md#valores-ble) and [test vectors](api/tests/test_hub.py). Firmware and pairing requirements vary. The collectors rely on accessible characteristics. Proprietary login and native phone synchronization are outside this bridge. Testing used synthetic packets and local integrations. Physical compatibility needs verification on your hardware.
+Support refers to [specific payloads](docs/integration.md#valores-ble) and [test vectors](api/tests/test_hub.py). Firmware and pairing requirements vary. The collectors rely on accessible characteristics. Some models require vendor pairing or activation. The mobile apps use the phone's authorized health store. Testing used synthetic packets and local integrations. Physical compatibility needs verification on your hardware.
 
 ## Integration
 
@@ -104,9 +126,9 @@ Send at least one metric. Valid mobile sources are `health-connect`, `apple-heal
 
 The admin endpoints include `GET /api/v1/snapshot`, `GET /api/v1/history`, `GET /api/v1/alerts` and `PUT /api/v1/rules`. For live snapshots connect to `/api/v1/ws` and send `{"token":"YOUR_ADMIN_KEY"}` within five seconds. For inbound BLE frames use `/api/v1/ws/ble` with the ingest key. Wait for `{"ready":true}` before sending the first packet.
 
-Default rules trigger above 165 bpm, at or below 15% battery or after 300 seconds without data. An optional rule checks whether recent step counts have stopped changing. Acknowledging an alert records review. It closes when the condition clears or an associated reading expires. Expiration cannot confirm recovery.
+Default rules trigger above 165 bpm, at or below 15% battery or after 300 seconds without data. An optional rule checks whether recent step counts have stopped changing. Acknowledging an alert records review. Missing readings move an open alert to stale or offline. The same alert resumes or closes when fresh measurements arrive.
 
-Set `WEBHOOK_URL` and optionally `WEBHOOK_SECRET` in [the environment file](.env.example) and run `./vitalsync up` again. The hub queues `alert.opened` and `alert.resolved` events and attempts delivery up to six times. Deduplicate by `X-VitalSync-Delivery`. When configured, `X-VitalSync-Signature` contains `sha256=` followed by a hex HMAC-SHA256 over the raw request body.
+Set `WEBHOOK_URL` and optionally `WEBHOOK_SECRET` in [the environment file](.env.example) and run `./vitalsync up` again. The hub queues alert transitions, including stale, offline, resumed and cancelled events and attempts delivery up to six times. Deduplicate by `X-VitalSync-Delivery`. When configured, `X-VitalSync-Signature` contains `sha256=` followed by a hex HMAC-SHA256 over the raw request body.
 
 > [!IMPORTANT]
 > This single-process service uses shared credentials within one trusted team. Restrict network access, protect the database and backups, and use pseudonymous IDs. For remote use, add an HTTPS reverse proxy with WebSocket support and access controls. Retention defaults to 30 days. The hub does not diagnose medical conditions or detect falls or fatigue. Never rely on it as the sole emergency or safety mechanism.

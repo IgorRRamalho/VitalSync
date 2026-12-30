@@ -11,7 +11,14 @@ services:
       RETENTION_DAYS: ${RETENTION_DAYS:-30}
       WEBHOOK_URL: ${WEBHOOK_URL:-}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      PLUGIN_DIR: /plugins
+      MQTT_HOST: ${MQTT_HOST:-}
+      MQTT_PORT: ${MQTT_PORT:-}
+      MQTT_TLS: ${MQTT_TLS:-true}
+      MQTT_USER: ${MQTT_USER:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
     volumes:
+      - ./plugins:/plugins:ro
       - telemetry:/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health',timeout=3)"]

@@ -28,6 +28,16 @@ jobs:
         env:
           NEXT_PUBLIC_PREVIEW: "1"
           NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+      - name: Test demo and SDK types
+        working-directory: web
+        run: |
+          npx tsc --ignoreConfig --noEmit --strict --target es2022 --module esnext --skipLibCheck ../sdk/typescript/index.ts
+          npx playwright install --with-deps chromium --only-shell
+          mkdir -p /tmp/vitalsync-pages
+          ln -s "$PWD/out" /tmp/vitalsync-pages/VitalSync
+          python3 -m http.server 18876 --bind 127.0.0.1 --directory /tmp/vitalsync-pages &
+          trap 'kill "$!"' EXIT
+          node tests/pages.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/out

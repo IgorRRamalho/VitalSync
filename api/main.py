@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 import secrets
 import time
@@ -19,7 +20,20 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from .models import DeviceID, HeartRateBatch, MobileReading, Name, Packet, Rules
+from .adapters import CATALOG, load_plugins
+from .models import (
+    Automation,
+    DeviceID,
+    HeartRateBatch,
+    ImportBatch,
+    MobileReading,
+    Name,
+    Packet,
+    Profile,
+    Rules,
+    Viewer,
+)
+from .mqtt import publish_loop
 from .store import Store
 from .webhook import dispatch
 
@@ -71,8 +85,12 @@ def create_app():
         days = int(os.getenv("RETENTION_DAYS", "30"))
         if days < 1:
             raise RuntimeError("RETENTION_DAYS must be positive")
-        store = Store(os.getenv("DATABASE", "vitalsync.db"), bool(webhook), days)
+        load_plugins(os.getenv("PLUGIN_DIR"))
+        mqtt_host = os.getenv("MQTT_HOST")
+        store = Store(os.getenv("DATABASE", "vitalsync.db"), bool(webhook), days, bool(mqtt_host))
         jobs[:] = [asyncio.create_task(monitor())]
+        if mqtt_host:
+            jobs.append(asyncio.create_task(publish_loop(store.db, mqtt_host)))
         if webhook:
             jobs.append(
                 asyncio.create_task(
@@ -87,7 +105,7 @@ def create_app():
             await asyncio.gather(*jobs, return_exceptions=True)
             store.db.close()
 
-    app = FastAPI(title="VitalSync", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="VitalSync", version="1.1.0", lifespan=lifespan)
     bearer = Depends(HTTPBearer(auto_error=False))
 
     def valid(token, write_only=False):
@@ -125,7 +143,9 @@ def create_app():
         return {"status": "ok"}
 
     def accept(payload):
-        if isinstance(payload, HeartRateBatch):
+        if isinstance(payload, ImportBatch):
+            readings = sorted(payload.records, key=lambda r: r.timestamp)
+        elif isinstance(payload, HeartRateBatch):
             readings = payload.readings()
         else:
             readings = [payload.decode() if isinstance(payload, Packet) else payload]
@@ -150,9 +170,97 @@ def create_app():
     async def mobile(payload: MobileReading | HeartRateBatch):
         return submit(payload)
 
-    @admin.get("/snapshot")
-    async def snapshot():
-        return store.snapshot()
+    @ingest.post("/batch")
+    async def batch(payload: ImportBatch):
+        return submit(payload)
+
+    def viewer_for(token):
+        if not isinstance(token, str) or not token.startswith("view_"):
+            return None
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        return store.db.execute(
+            "SELECT name,team FROM viewers WHERE token_hash=?", (digest,)
+        ).fetchone()
+
+    @app.get("/api/v1/snapshot")
+    async def snapshot(auth: HTTPAuthorizationCredentials | None = bearer):
+        if auth and valid(auth.credentials):
+            return store.snapshot()
+        viewer = viewer_for(auth.credentials if auth else None)
+        if not viewer:
+            raise HTTPException(401)
+        return store.snapshot(viewer)
+
+    @admin.post("/viewers")
+    async def create_viewer(body: Viewer):
+        token = "view_" + secrets.token_urlsafe(32)
+        with store.db:
+            store.db.execute(
+                "INSERT INTO viewers(name,team,token_hash) VALUES(?,?,?)",
+                (body.name, body.group, hashlib.sha256(token.encode()).hexdigest()),
+            )
+        notify()
+        return {"token": token}
+
+    @admin.delete("/viewers/{viewer_id}")
+    async def revoke(viewer_id: int):
+        with store.db:
+            if (
+                not 0 < viewer_id <= 2**63 - 1
+                or not store.db.execute("DELETE FROM viewers WHERE id=?", (viewer_id,)).rowcount
+            ):
+                raise HTTPException(404)
+        notify()
+        return {"revoked": viewer_id}
+
+    @admin.get("/session")
+    async def session(
+        start: float = Query(ge=0, allow_inf_nan=False),
+        end: float = Query(ge=0, allow_inf_nan=False),
+        device_id: DeviceID | None = None,
+    ):
+        if end <= start or end - start > 86400:
+            raise HTTPException(422, "Choose a window of up to 24h")
+        try:
+            return store.session(start, end, device_id)
+        except ValueError as e:
+            raise HTTPException(413, str(e)) from None
+
+    @admin.get("/drivers")
+    async def drivers():
+        return CATALOG
+
+    @admin.post("/decode")
+    async def decode(packet: Packet):
+        try:
+            return packet.decode().model_dump(
+                include={"hr_bpm", "battery", "steps", "spo2"}, exclude_none=True
+            )
+        except ValueError:
+            raise HTTPException(422, "Invalid packet") from None
+
+    @admin.put("/devices/{device_id}/profile")
+    async def profile(device_id: DeviceID, body: Profile):
+        if not store.set_profile(device_id, body, time.time()):
+            raise HTTPException(404)
+        notify()
+        return body
+
+    @admin.post("/automations")
+    async def add_automation(body: Automation):
+        if len(store.policies) >= 100:
+            raise HTTPException(422, "At most 100 rules")
+        id = store.change_policy(time.time(), policy=body)
+        notify()
+        return {"id": id}
+
+    @admin.delete("/automations/{rule_id}")
+    async def delete_automation(rule_id: int):
+        if rule_id not in store.policies:
+            raise HTTPException(404)
+        store.change_policy(time.time(), remove=rule_id)
+        notify()
+        return {"removed": rule_id}
 
     @admin.get("/history")
     async def history(
@@ -215,8 +323,12 @@ def create_app():
         await ws.accept()
         try:
             message = await asyncio.wait_for(ws.receive_json(), 5)
-            if isinstance(message, dict) and valid(message.get("token"), write_only):
-                return True
+            if isinstance(message, dict):
+                token = message.get("token")
+                if valid(token, write_only):
+                    return True
+                if not write_only and viewer_for(token):
+                    return token
         except (TimeoutError, ValueError, WebSocketDisconnect, KeyError):
             pass
         await ws.close(4401)
@@ -238,7 +350,8 @@ def create_app():
 
     @app.websocket("/api/v1/ws")
     async def live(ws: WebSocket):
-        if not await authorize(ws, False):
+        access = await authorize(ws, False)
+        if not access:
             return
         event = asyncio.Event()
         listeners.add(event)
@@ -250,7 +363,11 @@ def create_app():
                 except TimeoutError:
                     pass
                 event.clear()
-                await asyncio.wait_for(ws.send_json(store.snapshot()), 5)
+                viewer = None if access is True else viewer_for(access)
+                if access is not True and not viewer:
+                    await ws.close(4401)
+                    return
+                await asyncio.wait_for(ws.send_json(store.snapshot(viewer)), 5)
                 await asyncio.sleep(0.2)
         except (TimeoutError, OSError, WebSocketDisconnect):
             pass
