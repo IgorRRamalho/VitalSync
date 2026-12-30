@@ -341,7 +341,7 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
                         ? "Combine métricas e defina quem acompanha cada evento."
                         : "Veja como o VitalSync traduz o código da pulseira em uma medição."}
             </p>
-            {tab === 0 && !data.viewer && <IntegrationGuide />}
+            {tab === 0 && !data.viewer && <IntegrationGuide data={data} />}
           </div>
           <div className="flex gap-2.5 actions">
             {!data.viewer && (tab === 0 || tab === 2 || tab === 4) && (

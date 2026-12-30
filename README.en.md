@@ -37,7 +37,7 @@ The screenshot shows synthetic readings in the browser demo. A new installation 
 - Open **Replay** and select a spike to isolate its source. Use **Testar limite** to count runs strictly above a hypothetical heart rate threshold and jump to each one. Gaps split runs. No rules change and no alerts fire.
 - Combine up to four conditions in **Automações**. Try a heart rate above 150 bpm and battery below 70% for five seconds in Equipe B.
 - In **Laboratório**, change `00 B2` to `00 4E` and click **Decodificar**. Inspect the bits and copy the decoded JSON without sending telemetry.
-- Select **Como integrar** on the dashboard for concrete WebSocket, webhook, REST and MQTT examples.
+- Select **Como integrar** on the dashboard to preview a training dashboard, a webhook alert, a cross-device step leaderboard and an MQTT battery filter.
 
 ![Session replay with a simulated threshold and a signal gap](docs/readme/replay.png)
 

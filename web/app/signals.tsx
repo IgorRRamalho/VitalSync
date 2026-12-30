@@ -1,7 +1,16 @@
 import { useState } from "react";
 import { ArrowUpRight, ArrowRight, Cable } from "lucide-react";
 import { Modal } from "./ui";
-import { preview } from "./data";
+import {
+  type Snapshot,
+  type Metric,
+  label,
+  protocols,
+  format,
+  units,
+  preview,
+  alertTitle,
+} from "./data";
 
 // Six paths meet at the same time. The waveform is decoration, never sensor data.
 export function Signals() {
@@ -73,25 +82,99 @@ const routes = [
   ],
   [
     "API REST",
-    "Análise de sessões",
-    "Compare treinos no seu aplicativo",
-    "Consulte um período com início e fim para reconstruir a sessão e cruzar as leituras com os alertas.",
-    "GET /api/v1/session",
+    "Desafio de passos",
+    "Monte um ranking entre marcas",
+    "Compare os últimos contadores enviados. Para um desafio real, alinhe o período e o horário de reinício de cada aparelho.",
+    "GET /api/v1/snapshot",
   ],
   [
     "MQTT",
     "Automação",
-    "Acione um fluxo no Node-RED",
-    "Assine as medições com um cliente conectado ao seu broker. Por exemplo, use a bateria de cada pulseira para organizar a recarga.",
+    "Organize a recarga das pulseiras",
+    "No Node-RED, filtre o campo battery abaixo de 70% para avisar quais aparelhos recarregar antes da próxima turma.",
     "vitalsync/+/readings",
   ],
 ];
-export function Destinations() {
+function RoutePreview({ data, channel }: { data: Snapshot; channel: string }) {
+  if (channel === "Webhook") {
+    return (
+      <div className="route-sample">
+        <small>Alertas abertos no painel</small>
+        {!data.alerts.length ? (
+          <p>
+            {preview
+              ? "Simule um pico de 178 bpm na visão geral para ver o alerta aqui."
+              : "Nenhum alerta aberto."}
+          </p>
+        ) : (
+          data.alerts.slice(0, 3).map((a) => {
+            const device = data.devices.find(
+              (d) => d.device_id === a.device_id,
+            );
+            return (
+              <div key={a.id}>
+                <span>{device ? label(device) : a.device_id}</span>
+                <b>{alertTitle(a)}</b>
+              </div>
+            );
+          })
+        )}
+      </div>
+    );
+  }
+  const metric: Metric =
+    channel === "WebSocket"
+      ? "hr_bpm"
+      : channel === "MQTT"
+        ? "battery"
+        : "steps";
+  const list = data.devices.filter(
+    (d) =>
+      d[metric] != null &&
+      data.now - d.times[metric] < data.rules.silence_seconds &&
+      (metric !== "battery" || d.battery! < 70),
+  );
+  if (metric !== "hr_bpm")
+    list.sort(
+      (a, b) => (metric === "steps" ? -1 : 1) * (a[metric]! - b[metric]!),
+    );
+  return (
+    <div className="route-sample">
+      <small>
+        {metric === "steps"
+          ? "Top 3 · últimos contadores"
+          : metric === "battery"
+            ? "Recarga · até 3 com menos bateria"
+            : "Treino · até 3 fontes ao vivo"}
+      </small>
+      {list.length === 0 ? (
+        <p>
+          {metric === "battery"
+            ? "Nenhuma leitura recente abaixo de 70%."
+            : "Sem medições recentes para esta prévia."}
+        </p>
+      ) : (
+        list.slice(0, 3).map((d, i) => (
+          <div key={d.device_id}>
+            <span>
+              {metric === "steps" ? i + 1 + ". " : ""}
+              {label(d)} <small>{protocols[d.protocol] || d.protocol}</small>
+            </span>
+            <b>
+              {format(d[metric])}
+              {units[metric]}
+            </b>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+export function Destinations({ data }: { data: Snapshot }) {
   const [current, select] = useState(0);
   const [channel, scenario, title, body, example] = routes[current];
   return (
     <div>
-      {" "}
       <div className="routes">
         {routes.map(([name], i) => (
           <button
@@ -107,12 +190,13 @@ export function Destinations() {
         <strong>{scenario}</strong>
         <h3>{title}</h3>
         <p>{body}</p>
+        <RoutePreview data={data} channel={channel} />
         <code>{example}</code>
       </section>
     </div>
   );
 }
-export function IntegrationGuide() {
+export function IntegrationGuide({ data }: { data: Snapshot }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -127,7 +211,7 @@ export function IntegrationGuide() {
             O VitalSync reúne leituras de fontes Bluetooth e dos apps de celular
             no seu servidor. Escolha como usá-las.
           </p>
-          <Destinations />
+          <Destinations data={data} />
 
           <p>
             {preview

@@ -40,7 +40,11 @@ try {
   assert.equal(await page.locator(".device").count(), 6);
   await check("dashboard");
   await btn("Como integrar").click();
+  await btn("API REST").click();
+  assert.equal(await page.locator(".route-sample b").count(), 3);
+  await page.locator(".route-sample").getByText("Mi Band").waitFor();
   await btn("MQTT").click();
+  assert.equal(await page.locator(".route-sample b").count(), 2);
   await page.getByText("vitalsync/+/readings").waitFor();
   await page.keyboard.press("Escape");
   await tab("Laboratório");

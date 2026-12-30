@@ -433,7 +433,7 @@ export function Lab({ data }: { data: Snapshot }) {
               " · Webhook " +
               (data.webhook ? "configurado" : "desativado")}
         </p>
-        <Destinations />
+        <Destinations data={data} />
         <a
           className="btn"
           href="https://github.com/IgorRRamalho/VitalSync/blob/main/docs/integration.md"

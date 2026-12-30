@@ -891,3 +891,28 @@ main.wrap {
     margin-top: 9px;
   }
 }
+.route-sample {
+  margin-top: 16px;
+}
+.route-sample > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 9px 0;
+}
+.route-sample > div span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.route-sample > div small {
+  display: block;
+}
+.route-sample > div b {
+  color: var(--cyan);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: right;
+}

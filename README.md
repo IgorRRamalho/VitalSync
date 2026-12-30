@@ -47,7 +47,7 @@ A **Pulseira 04** registrou 178 bpm. O limite está em 165 bpm. O cartão destac
 2. Em **Replay**, clique no evento de frequência alta para ampliar a curva da Pulseira 04. Em **Testar limite**, arraste de 150 até 178 bpm. A simulação conta os trechos estritamente acima do limite, separa as lacunas e permite pular para cada ocorrência. Nenhuma regra é alterada e nenhum alerta é enviado.
 3. Em **Automações**, combine frequência acima de 150 bpm e bateria abaixo de 70% por cinco segundos para a Equipe B. Simule outro pico para disparar a regra.
 4. Em **Laboratório**, veja como o pacote Bluetooth `00 B2` vira `{"hr_bpm":178}`. Abra a explicação dos bits ou selecione `00 4E` e clique em **Decodificar**. O resultado muda para 78 bpm. Copie o JSON para testar seu aplicativo sem gravar uma leitura no hub.
-5. Abra **Como integrar** na visão geral. Compare um painel de treino via WebSocket, um alerta entregue por webhook, a análise de sessões pela API e a automação de recarga por MQTT.
+5. Abra **Como integrar** na visão geral. Compare um painel de treino via WebSocket, um alerta entregue por webhook, um ranking de passos entre marcas pela API e a automação de recarga por MQTT.
 
 ![Replay da Pulseira 04 com um teste de limite e uma lacuna de sinal](docs/readme/replay.png)
 
