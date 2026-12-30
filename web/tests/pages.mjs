@@ -140,6 +140,18 @@ try {
   await btn("Próxima").click();
   await page.locator("tbody td").first().waitFor();
   await check("history");
+  // Switching between both logs used to leave their animated titles in the DOM.
+  for (let visit = 0; visit < 3; visit++) {
+    for (const [name, title] of [
+      ["Alertas", "Registro de alertas"],
+      ["Histórico", "Histórico de leituras"],
+      ["Visão geral", "Monitoramento"],
+    ]) {
+      await tab(name);
+      assert.deepEqual(await page.locator("main h1").allTextContents(), [title]);
+      assert.equal(await page.locator(".logs").count(), name === "Visão geral" ? 0 : 1);
+    }
+  }
   assert.deepEqual(errors, []);
   console.log("Demo OK");
 } finally {

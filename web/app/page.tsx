@@ -308,7 +308,7 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
           </div>
         )}
         {noticeError && <p role="alert">{noticeError}</p>}
-        <div className="between heading" key={tab}>
+        <div className="between heading" key={`heading-${tab}`}>
           <Signals />
           <div>
             <h1>
@@ -527,7 +527,7 @@ function Hub({ token, logout }: { token: string; logout: () => void }) {
           <Lab data={data} />
         ) : (
           <Logs
-            key={tab + selected}
+            key={`logs-${tab}-${selected}`}
             initial={selected}
             devices={data.devices}
             active={data.alerts}
